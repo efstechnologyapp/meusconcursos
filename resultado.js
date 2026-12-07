@@ -147,6 +147,7 @@ function salvarResultadoFase() {
   f.nota = $("rsNota").value.trim(); f.classificacao = $("rsClass").value.trim(); f.obs = $("rsObs").value;
   if (linha) f.resultado_linha = linha;
   if (resAtual.ia) f.ia = resAtual.ia;
+  if (f.fonte === "ia" && f.ia) apagarJob(id, f.uid);
   if (resAtual.gab) f.gab = resAtual.gab;
   if (arquivo) { arq("gravar", `${id}:res:${f.uid}`, arquivo).catch(() => {}); f.resultado_arquivo = { nome: arquivo.name }; }
   x.atualizado = new Date().toISOString();
@@ -176,71 +177,179 @@ function desenharBlocoIA() {
       <div>${m !== null && pct !== null ? (pct >= m ? `<span class="chip ok">✓ atinge a nota mínima (${fmtNum(m)}%)</span>` : `<span class="chip warn">abaixo da nota mínima (${fmtNum(m)}%)</span>`) : ""}${conf ? ` <span class="chip warn">${conf} para conferir</span>` : ""}</div>
       <div class="ia-linha"><button type="button" class="mini-bt" id="rsIAver">📄 Ver correção</button><button type="button" class="mini-bt" id="rsIAgab">📎 Gabarito da banca</button><button type="button" class="mini-bt" id="rsIArefazer">↻ Corrigir de novo</button></div></div>`;
     $("rsIAver").onclick = () => verCorrecaoIA(resAtual.x, resAtual.f, resAtual.ia, true);
-    $("rsIArefazer").onclick = () => { resAtual.refazer = true; desenharBlocoIA(); };
+    $("rsIArefazer").onclick = () => { resAtual.refazer = true; resAtual.ia = null; apagarJob(resAtual.x.id, resAtual.f.uid); desenharBlocoIA(); };
     $("rsIAgab").onclick = () => { $("rsFonte").value = "preliminar"; desenharBlocoIA(); $("rsGab").click(); };
+    return;
+  }
+  const x = resAtual.x, f = resAtual.f, jb = iaJob && iaJob.id === x.id && iaJob.uid === f.uid ? iaJob : null;
+  if (jb && jb.estado === "rodando") {
+    const p = textoProgressoIA();
+    box.innerHTML = `<div class="ia-linha"><button type="button" class="mini-bt" disabled>📎 Caderno e rascunho do gabarito <span class="cont">${jb.nDocs}</span></button><button type="button" class="mini-bt" id="rsIAmin">⤓ Minimizar</button></div>
+      <p class="note" id="rsIAst" style="margin:4px 0 0;font-size:12px">Corrigindo… ${esc(p.txt)}${jb.msg ? " · " + esc(jb.msg) : ""}</p>
+      <p class="note" style="margin:2px 0 0;font-size:12px">Cada parte corrigida fica salva na hora. Se o app fechar ou a internet cair, abra a fase e toque em “Continuar”.</p>`;
+    $("rsIAmin").onclick = minimizarIA; return;
+  }
+  const salvo = lerJob(x.id, f.uid);
+  if (salvo && salvo.estado === "pronto" && salvo.ia && !resAtual.refazer) { resAtual.ia = salvo.ia; return desenharBlocoIA(); }
+  if (salvo && salvo.lotes && salvo.feitos.length < salvo.lotes && !resAtual.refazer) {
+    box.innerHTML = `<div class="ia-ok"><div><b>Correção interrompida</b> <span class="note">· ${salvo.feitos.length} de ${salvo.lotes} partes já corrigidas e salvas</span></div>
+      ${jb && jb.msg ? `<p class="note" style="margin:0;font-size:12px">${esc(jb.msg)}</p>` : ""}
+      <div class="ia-linha"><button type="button" class="mini-ia" id="rsIAcont">▶ Continuar de onde parou</button><button type="button" class="mini-bt" id="rsIArecom">Recomeçar</button></div></div>`;
+    $("rsIAcont").onclick = () => corrigirComIA(true);
+    $("rsIArecom").onclick = () => { apagarJob(x.id, f.uid); if (iaJob && iaJob.id === x.id && iaJob.uid === f.uid) { iaJob = null; desenharSeloIA(); } desenharBlocoIA(); };
     return;
   }
   box.innerHTML = `<div class="ia-linha"><button type="button" class="mini-bt" id="rsDocsBt">📎 Caderno e rascunho do gabarito${n ? ` <span class="cont">${n}</span>` : ""}</button><input type="file" id="rsDocs" accept="image/*,application/pdf" multiple hidden>
       <button type="button" class="mini-ia" id="rsIAcorrigir"${n ? "" : " disabled"}>✨ Corrigir com o Gemini</button></div>
-    <p class="note" id="rsIAst" style="margin:4px 0 0;font-size:12px">Fotos ou PDF · a correção leva de 5 a 8 minutos.</p>`;
+    <p class="note" id="rsIAst" style="margin:4px 0 0;font-size:12px">${jb && jb.estado === "erro" && jb.msg ? esc(jb.msg) : "Fotos ou PDF · a correção leva de 5 a 8 minutos."}</p>`;
   $("rsDocsBt").onclick = () => $("rsDocs").click();
   $("rsDocs").onchange = () => { resAtual.docs.push(...$("rsDocs").files); desenharBlocoIA(); };
-  $("rsIAcorrigir").onclick = corrigirComIA;
+  $("rsIAcorrigir").onclick = () => corrigirComIA(false);
 }
-async function corrigirComIA() {
-  const { x, f, docs } = resAtual, st = () => $("rsIAst");
-  if (typeof iaLigada === "function" && !iaLigada()) { st().textContent = "A IA não está disponível: confira sua chave do Gemini no seu perfil."; return; }
-  $("rsIAcorrigir").disabled = true; $("rsDocsBt").disabled = true;
-  const total = +(f.objetivas && f.objetivas.total) || 0;
-  const instr = `Você é professor especialista em concursos para ${x.cargo || "carreiras jurídicas"}${x.banca ? ` (banca ${x.banca})` : ""}. Os arquivos são páginas do CADERNO DE QUESTÕES de uma prova objetiva de múltipla escolha, com as marcações feitas à mão pelo candidato no próprio caderno, e/ou o RASCUNHO DO GABARITO (papel em que o candidato anotou as letras que passou para a folha de respostas).
+// ---------- correção pela IA como tarefa: continua minimizada e retoma depois de qualquer falha ----------
+// Cada parte corrigida é gravada na hora (localStorage) e as fotos ficam guardadas no aparelho (IndexedDB).
+// Se o app fechar, a internet cair ou o servidor falhar, "Continuar" manda só as partes que faltam.
+let iaJob = null;
+const chaveJob = (id, uid) => `mc-iajob:${(usuarioAtual && usuarioAtual.email) || ""}:${id}:${uid}`;
+function lerJob(id, uid) { try { return JSON.parse(localStorage.getItem(chaveJob(id, uid)) || "null"); } catch (e) { return null; } }
+function gravarJob(jb) { try { const { t0, sessao, ...resto } = jb; localStorage.setItem(chaveJob(jb.id, jb.uid), JSON.stringify(resto)); } catch (e) {} }
+function apagarJob(id, uid) {
+  const jb = lerJob(id, uid); try { localStorage.removeItem(chaveJob(id, uid)); } catch (e) {}
+  if (jb) for (let k = 0; k < (jb.nDocs || 0); k++) arq("apagar", `${id}:iadoc:${uid}:${k}`).catch(() => {});
+  if (iaJob && iaJob.id === id && iaJob.uid === uid && iaJob.estado !== "rodando") { iaJob = null; desenharSeloIA(); }
+}
+function instrIA(x) {
+  return `Você é professor especialista em concursos para ${x.cargo || "carreiras jurídicas"}${x.banca ? ` (banca ${x.banca})` : ""}. Os arquivos são páginas do CADERNO DE QUESTÕES de uma prova objetiva de múltipla escolha, com as marcações feitas à mão pelo candidato no próprio caderno, e/ou o RASCUNHO DO GABARITO (papel em que o candidato anotou as letras que passou para a folha de respostas).
 TAREFA 1: para cada questão cujo enunciado e alternativas aparecem COMPLETOS nestes arquivos{FAIXA}, resolva-a você mesmo, sem olhar a marcação do candidato, com base na lei e na jurisprudência mais recente do STF e do STJ. Informe a letra correta, a matéria, a confiança ("alta", "media" ou "baixa": baixa quando depender de fatos muito recentes, lei muito nova ou houver duas alternativas defensáveis) e um fundamento curto (até 120 caracteres, citando artigo, súmula ou tema quando houver).
 TAREFA 2: leia a letra que o candidato escolheu em cada questão (marcação no caderno ou letra anotada no rascunho do gabarito; se os dois existirem, vale o rascunho do gabarito). Quando houver DUAS alternativas marcadas e uma delas estiver indicada com seta, círculo, "ok", visto ou outro destaque, essa indicada é a escolhida. Use "?" só quando não der para saber qual foi a escolhida (duas marcas sem indicação, rasura ou ilegível).
+Seja direto: não escreva o raciocínio, só o JSON.
 Responda só em JSON: {"questoes":[{"n":número,"materia":string,"gabarito":"A"|"B"|"C"|"D"|"E","confianca":"alta"|"media"|"baixa","fundamento":string}],"marcacoes":{"<número>":"A".."E" ou "?"}}`;
-  const questoes = {}, marc = {};
-  const juntar = r => {
-    for (const q of (r && r.questoes) || []) { const n = parseInt(q.n, 10), g = String(q.gabarito || "").trim().toUpperCase().charAt(0); if (!n || !"ABCDE".includes(g) || !g) continue;
-      const peso = { alta: 3, media: 2, baixa: 1 }[q.confianca] || 1; if (!questoes[n] || peso > questoes[n].peso) questoes[n] = { n, g, m: String(q.materia || "").slice(0, 40), c: q.confianca || "media", fu: String(q.fundamento || "").slice(0, 160), peso }; }
-    for (const [k, v] of Object.entries((r && r.marcacoes) || {})) { const n = parseInt(k, 10), L = String(v || "").trim().toUpperCase().charAt(0); if (n && ("ABCDE?".includes(L)) && L && (!marc[n] || marc[n] === "?")) marc[n] = L; }
+}
+// lotes na mesma ordem sempre (para retomar): PDF em faixas de 10 questões; fotos de 3 em 3 com 1 de sobreposição
+async function montarLotes(docs, total) {
+  const pdfs = docs.filter(d => /pdf/i.test(d.type) || /\.pdf$/i.test(d.name)), fotos = docs.filter(d => !pdfs.includes(d));
+  const partesFotos = await Promise.all(fotos.map(fotoLeve)), partesPdf = await Promise.all(pdfs.map(fotoParaParte));
+  const lotes = [];
+  if (partesPdf.length) { const faixas = Math.ceil((total || 100) / 10); for (let k = 0; k < faixas; k++) lotes.push({ partes: partesPdf, faixa: ` (APENAS as questões ${k * 10 + 1} a ${(k + 1) * 10})` }); }
+  for (let k = 0; k < partesFotos.length; k += 2) lotes.push({ partes: partesFotos.slice(Math.max(0, k - 1), k + 2), faixa: "" });
+  return lotes;
+}
+function juntarIA(jb, r) {
+  for (const q of (r && r.questoes) || []) { const n = parseInt(q.n, 10), g = String(q.gabarito || "").trim().toUpperCase().charAt(0); if (!n || !g || !"ABCDE".includes(g)) continue;
+    const peso = { alta: 3, media: 2, baixa: 1 }[q.confianca] || 1; if (!jb.questoes[n] || peso > jb.questoes[n].peso) jb.questoes[n] = { n, g, m: String(q.materia || "").slice(0, 40), c: q.confianca || "media", fu: String(q.fundamento || "").slice(0, 160), peso }; }
+  for (const [k, v] of Object.entries((r && r.marcacoes) || {})) { const n = parseInt(k, 10), L = String(v || "").trim().toUpperCase().charAt(0); if (n && L && "ABCDE?".includes(L) && (!jb.marc[n] || jb.marc[n] === "?")) jb.marc[n] = L; }
+}
+function resultadoDoJob(jb) {
+  const nums = Object.keys(jb.questoes).map(Number).sort((a, b) => a - b);
+  const ia = calcularIA({ quando: new Date().toISOString(), total: jb.total || nums.length, questoes: nums.map(n => ({ n, s: jb.marc[n] || "", g: jb.questoes[n].g, m: jb.questoes[n].m, c: jb.questoes[n].c, fu: jb.questoes[n].fu })) });
+  if (jb.total) { const tem = new Set(nums); ia.faltando = []; for (let n = 1; n <= jb.total; n++) if (!tem.has(n)) ia.faltando.push(n); }
+  return ia;
+}
+async function corrigirComIA(continuar) {
+  const { x, f } = resAtual, id = x.id, uid = f.uid, i = x.fases.indexOf(f);
+  if (iaJob && iaJob.estado === "rodando") { toast("Já há uma correção em andamento. Espere terminar."); return; }
+  if (typeof iaLigada === "function" && !iaLigada()) { const st = $("rsIAst"); if (st) st.textContent = "A IA não está disponível: confira sua chave do Gemini no seu perfil."; return; }
+  let jb = continuar === true ? lerJob(id, uid) : null, docs = resAtual.docs;
+  if (jb) {
+    docs = [];
+    for (let k = 0; k < jb.nDocs; k++) { const b = await arq("ler", `${id}:iadoc:${uid}:${k}`).catch(() => null); if (!b) { toast("As fotos guardadas não foram encontradas neste aparelho. Junte as fotos de novo e toque em Corrigir."); apagarJob(id, uid); desenharBlocoIA(); return; } docs.push(new File([b], (jb.nomes || [])[k] || `foto${k}.jpg`, { type: b.type })); }
+  } else {
+    apagarJob(id, uid);
+    jb = { id, uid, i, nome: x.nome, fase: f.nome || `Fase ${i + 1}`, total: +(f.objetivas && f.objetivas.total) || 0, nDocs: docs.length, nomes: docs.map(d => d.name), feitos: [], questoes: {}, marc: {}, lotes: 0 };
+    for (let k = 0; k < docs.length; k++) await arq("gravar", `${id}:iadoc:${uid}:${k}`, docs[k]).catch(() => {});
+    gravarJob(jb);
+  }
+  iaJob = Object.assign(jb, { estado: "rodando", msg: "Preparando as fotos…", t0: Date.now(), sessao: 0, min: false });
+  desenharBlocoIA(); desenharSeloIA();
+  const espera = ms => new Promise(r => setTimeout(r, ms));
+  let ultimoErro = "";
+  const rodar = async (lote, k) => {
+    for (let t = 0; t < 2; t++) {
+      try { juntarIA(iaJob, await gemini(instrIA(x).replace("{FAIXA}", lote.faixa), { partes: lote.partes, ms: 150000, temperatura: 0 })); return true; }
+      catch (e) { ultimoErro = /failed to fetch|networkerror|load failed/i.test(e.message || "") ? "falha de conexão com o servidor do app" : (e.message || String(e));
+        iaJob.msg = `parte ${k + 1}: ${ultimoErro}${t === 0 ? " · tentando de novo…" : ""}`; atualizarProgressoIA(); await espera(4000); }
+    }
+    return false;
   };
   try {
-    const pdfs = docs.filter(d => /pdf/i.test(d.type) || /\.pdf$/i.test(d.name)), fotos = docs.filter(d => !pdfs.includes(d));
-    const partesFotos = await Promise.all(fotos.map(fotoLeve)), partesPdf = await Promise.all(pdfs.map(fotoParaParte));
-    // lotes pequenos (cada chamada precisa terminar em cerca de 1 minuto no servidor): 3 fotos com 1 de sobreposição,
-    // ou 10 questões por vez no PDF; 3 chamadas ao mesmo tempo; quem falhar tenta de novo no fim
-    const lotes = [];
-    if (partesPdf.length) { const faixas = Math.ceil((total || 100) / 10); for (let k = 0; k < faixas; k++) lotes.push({ partes: partesPdf, faixa: ` (APENAS as questões ${k * 10 + 1} a ${(k + 1) * 10})` }); }
-    for (let k = 0; k < partesFotos.length; k += 2) lotes.push({ partes: partesFotos.slice(Math.max(0, k - 1), k + 2), faixa: "" });
-    let feitos = 0, ultimoErro = "";
+    const lotes = await montarLotes(docs, iaJob.total); iaJob.lotes = lotes.length; gravarJob(iaJob);
     const falhos = [];
-    const espera = ms => new Promise(r => setTimeout(r, ms));
-    const rodar = async lote => {
-      for (let t = 0; t < 2; t++) {   // falha de conexão: espera um pouco e tenta outra vez
-        try { juntar(await gemini(instr.replace("{FAIXA}", lote.faixa), { partes: lote.partes, ms: 150000, temperatura: 0 })); return true; }
-        catch (e) { ultimoErro = /failed to fetch|networkerror|load failed/i.test(e.message || "") ? "falha de conexão com o servidor do app" : (e.message || String(e)); await espera(4000); }
-      }
-      return false;
-    };
-    const status = () => { st().textContent = `Corrigindo… parte ${feitos} de ${lotes.length}${falhos.length ? ` · ${falhos.length} para tentar de novo` : ""}`; };
-    let prox = 0;
-    const trabalhador = async () => { while (prox < lotes.length) { const l = lotes[prox++]; if (!(await rodar(l))) falhos.push(l); feitos++; status(); } };
-    status();
-    await trabalhador();   // uma parte por vez: o servidor do app recusa várias chamadas pesadas ao mesmo tempo
-    const restantes = [];
-    for (let k = 0; k < falhos.length; k++) { st().textContent = `Tentando de novo… ${k + 1} de ${falhos.length}`; if (!(await rodar(falhos[k]))) restantes.push(falhos[k]); }
-    if (restantes.length === lotes.length) throw new Error(ultimoErro || "a IA não respondeu");
-    resAtual.partesFalhas = restantes.length;
-    const nums = Object.keys(questoes).map(Number).sort((a, b) => a - b);
-    if (!nums.length) throw new Error("não encontrei questões nos arquivos");
-    const lista = nums.map(n => ({ n, s: marc[n] || "", g: questoes[n].g, m: questoes[n].m, c: questoes[n].c, fu: questoes[n].fu }));
-    resAtual.ia = calcularIA({ quando: new Date().toISOString(), questoes: lista, total: total || nums.length });
-    if (total) { const tem = new Set(nums); resAtual.ia.faltando = []; for (let n = 1; n <= total; n++) if (!tem.has(n)) resAtual.ia.faltando.push(n); }
-    resAtual.refazer = false;
-    verCorrecaoIA(x, f, resAtual.ia, true);
+    for (let k = 0; k < lotes.length; k++) {
+      if (iaJob.feitos.includes(k)) continue;
+      iaJob.msg = ""; iaJob.atual = k; atualizarProgressoIA();
+      if (await rodar(lotes[k], k)) { iaJob.feitos.push(k); iaJob.sessao++; gravarJob(iaJob); } else falhos.push(k);
+      atualizarProgressoIA();
+    }
+    for (const k of falhos) { iaJob.atual = k; iaJob.msg = "tentando de novo as partes que falharam…"; atualizarProgressoIA(); if (await rodar(lotes[k], k)) { iaJob.feitos.push(k); iaJob.sessao++; gravarJob(iaJob); } }
+    if (!iaJob.feitos.length) throw new Error(ultimoErro || "a IA não respondeu");
+    if (iaJob.feitos.length < iaJob.lotes) throw new Error(`${iaJob.lotes - iaJob.feitos.length} parte(s) não responderam (${ultimoErro})`);
+    if (!Object.keys(iaJob.questoes).length) throw new Error("não encontrei questões nos arquivos");
+    iaJob.ia = resultadoDoJob(iaJob);
+    iaJob.faltaramPartes = iaJob.lotes - iaJob.feitos.length;
+    iaJob.estado = "pronto"; gravarJob(iaJob);
+    concluirIA();
   } catch (e) {
-    st().textContent = "A correção não terminou: " + e.message + ". Tente de novo (fotos nítidas, com as páginas inteiras).";
-    $("rsIAcorrigir").disabled = false; $("rsDocsBt").disabled = false;
+    iaJob.estado = "erro"; iaJob.msg = `A correção parou: ${e.message}. ${iaJob.feitos.length ? `As ${iaJob.feitos.length} partes já corrigidas ficaram salvas: toque em “Continuar” para tentar o resto.` : "Tente de novo daqui a pouco."}`;
+    gravarJob(iaJob); desenharBlocoIA(); desenharSeloIA();
   }
 }
+const naJanelaDoJob = () => iaJob && resAtual && resAtual.x && resAtual.x.id === iaJob.id && resAtual.f && resAtual.f.uid === iaJob.uid && $("dlgRes").open;
+function textoProgressoIA() {
+  const jb = iaJob, n = jb.lotes || 0, feitos = jb.feitos.length, pct = n ? Math.floor(feitos / n * 100) : 0;
+  const ms = jb.sessao ? (Date.now() - jb.t0) / jb.sessao * (n - feitos) : 0, m = Math.round(ms / 60000);
+  const resta = !jb.sessao || feitos >= n ? "" : m < 1 ? "menos de 1 min" : `≈ ${m} min restantes`;
+  return { n, feitos, pct, resta, txt: n ? `parte ${Math.min(feitos + 1, n)} de ${n}${resta ? " · " + resta : ""}` : "preparando…" };
+}
+function atualizarProgressoIA() {
+  if (naJanelaDoJob()) { const st = $("rsIAst"); if (st) { const p = textoProgressoIA(); st.textContent = `Corrigindo… ${p.txt}${iaJob.msg ? " · " + iaJob.msg : ""}`; } }
+  desenharSeloIA();
+}
+function concluirIA() {
+  if (naJanelaDoJob() && !iaJob.min) { resAtual.ia = iaJob.ia; resAtual.refazer = false; desenharBlocoIA(); desenharSeloIA(); verCorrecaoIA(resAtual.x, resAtual.f, resAtual.ia, true); }
+  else { iaJob.min = true; desenharSeloIA(); }
+}
+function minimizarIA() { if (!iaJob) return; iaJob.min = true; $("dlgRes").open && $("dlgRes").close(); desenharSeloIA(); }
+function reabrirIA() {
+  const jb = iaJob; if (!jb) return; jb.min = false; desenharSeloIA();
+  const x = itens.find(z => z.id === jb.id); if (!x) return;
+  const i = x.fases.findIndex(f => f.uid === jb.uid); if (i < 0) return;
+  $("dlgVer").open && $("dlgVer").close();
+  abrirResultadoFase(jb.id, i);
+  if (jb.estado === "pronto" && jb.ia) { resAtual.ia = jb.ia; desenharBlocoIA(); verCorrecaoIA(x, x.fases[i], jb.ia, true); }
+}
+// selo no canto: correção minimizada (andamento), pronta (verde) ou parada (laranja)
+function desenharSeloIA() {
+  let el = $("iaSelo");
+  const jb = iaJob;
+  if (!jb || !jb.min) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement("div"); el.id = "iaSelo"; document.body.appendChild(el); }
+  const onde = `${esc(siglaCurta(jb.nome))} · ${esc(String(jb.fase).replace(/\s*[–-].*$/, ""))}`;
+  if (jb.estado === "pronto") {
+    const ia = jb.ia, pct = ia.total ? Math.round(ia.acertos / ia.total * 1000) / 10 : 0;
+    el.className = "ia-selo ok"; el.innerHTML = `<div class="r"><b>✓ Correção pronta</b><button type="button" data-iaselo>ver resultado</button></div><div class="r"><small>${onde} · ${ia.acertos} de ${ia.total} (${fmtNum(pct)}%)</small></div>`;
+  } else if (jb.estado === "erro") {
+    el.className = "ia-selo warn"; el.innerHTML = `<div class="r"><b>Correção parada</b><button type="button" data-iaselo>abrir</button></div><div class="r"><small>${onde} · ${jb.feitos.length} de ${jb.lotes} partes salvas</small></div>`;
+  } else {
+    const p = textoProgressoIA();
+    el.className = "ia-selo"; el.innerHTML = `<div class="r"><b>✨ Corrigindo a prova</b><button type="button" data-iaselo>abrir</button></div><div class="r"><small>${onde}</small><small>${p.n ? `parte ${Math.min(p.feitos + 1, p.n)} de ${p.n} · ${p.pct}%` : "preparando…"}</small></div><div class="bar"><i style="width:${p.pct}%"></i></div>${p.resta || jb.msg ? `<div class="r"><small>${esc(jb.msg || p.resta)}</small></div>` : ""}`;
+  }
+  el.querySelector("[data-iaselo]").onclick = reabrirIA;
+}
+const siglaCurta = nome => typeof siglaDoOrgao === "function" ? siglaDoOrgao(nome) : nome;
+// ao entrar no app: correção que ficou pela metade aparece no selo (laranja), para continuar
+function avisarCorrecoesInterrompidas() {
+  try {
+    if (iaJob) return;
+    const pre = `mc-iajob:${(usuarioAtual && usuarioAtual.email) || ""}:`;
+    for (let k = 0; k < localStorage.length; k++) {
+      const ch = localStorage.key(k); if (!ch || !ch.startsWith(pre)) continue;
+      const jb = JSON.parse(localStorage.getItem(ch) || "null");
+      if (!jb || !itens.some(z => z.id === jb.id)) continue;
+      if (jb.estado === "pronto" || (jb.lotes && jb.feitos.length < jb.lotes)) { iaJob = Object.assign(jb, { estado: jb.estado === "pronto" ? "pronto" : "erro", min: true, t0: Date.now(), sessao: 0 }); desenharSeloIA(); return; }
+    }
+  } catch (e) {}
+}
+setTimeout(() => { const t = setInterval(() => { if (typeof itens !== "undefined" && itens.length && usuarioAtual) { clearInterval(t); avisarCorrecoesInterrompidas(); } }, 2000); }, 3000);
 // acertos, matérias e questões para conferir (marcação em dúvida ou confiança baixa)
 function calcularIA(ia) {
   ia.acertos = ia.questoes.filter(q => q.s && q.s === q.g).length;
