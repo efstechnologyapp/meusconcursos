@@ -1094,7 +1094,7 @@ function abrirVer(id){
       ${tur?`<div class="note"><b>${esc(rotuloTurno(f)||"Horário")}:</b> ${esc(horasTxt(f)||"horário a definir")}</div>`:""}
       ${textoTurno(f)?`<div class="note">${esc(textoTurno(f))}</div>`:""}
       ${comp?`<div class="note"><b>Prova:</b> ${esc(comp)}</div>`:""}${blocosTxt?`<div class="note blk">${blocosTxt}</div>`:""}
-      ${htmlCriterio(f)}
+      ${htmlCriterio(f,x)}
       ${htmlResultadoFase(f,i)}
       ${f.obs?`<div class="note pre">${esc(f.obs)}</div>`:""}
       <div class="note">${esc(CARATER[f.carater]||"")}</div>`;
@@ -1209,10 +1209,13 @@ function htmlLocal(f,i,b){
 }
 
 // Critério para passar na fase (lido do edital): uma regra por linha, "Rótulo: texto (item X)"
-function htmlCriterio(f){
+function htmlCriterio(f,x){
   const l=String(f.criterio||"").split("\n").map(t=>t.trim()).filter(Boolean);
   if(!l.length) return "";
   return `<div class="note crit">${l.map(t=>{
+    // "até 4 vezes o número de vagas" → calcula o limite com as vagas da ampla concorrência
+    const vz=t.match(/até (\d+) vezes o número de vagas/), ampla=x&&x.vagas&&parseInt(x.vagas.ampla||x.vagas.total,10);
+    if(vz&&ampla) t=t.replace(/até \d+ vezes o número de vagas/,`até o ${+vz[1]*ampla}º lugar (${vz[1]} × ${ampla} vagas da ampla concorrência)`);
     const m=t.match(/^([^:]{3,25}):\s*(.*?)\s*(\(item [\d.]+\))?$/);
     return m?`<div><b>${esc(m[1])}:</b> ${esc(m[2])}${m[3]?` <span class="crit-item">${esc(m[3])}</span>`:""}</div>`:`<div>${esc(t)}</div>`;
   }).join("")}</div>`;
@@ -2015,7 +2018,7 @@ iniciarLogin();
 setInterval(render, 60*60*1000); // atualiza a contagem se o app ficar aberto
 
 // Atualização do app: sempre confere se há versão nova (sem usar o cache do navegador) e recarrega sozinho
-const APP_VERSAO=135;
+const APP_VERSAO=136;
 $("versaoApp").textContent="versão "+APP_VERSAO;
 if("serviceWorker" in navigator && location.protocol.startsWith("http")){
   navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(reg=>{
