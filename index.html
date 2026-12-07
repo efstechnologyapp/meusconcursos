@@ -569,7 +569,7 @@ fieldset{border:none;padding:0;margin:0;display:contents}
 .pf-aviso{flex:1;font-size:12px;color:#c0392b}
 .card-bloco{display:flex;flex-direction:column}
 .note.blk b{color:var(--ink);font-weight:600}.note.blk div+div{margin-top:6px}
-.chip.trajeto{background:#e3ecff;color:#1d3a8a;font-weight:600}.chip.trajeto.volta svg{transform:scaleX(-1)}
+.chip.trj-volta svg{transform:scaleX(-1)}
 .chip.res{background:var(--ink);color:var(--surface);font-weight:600}.chip.warn{background:#f6d7a7;color:#6b3d00}
 .fase-res-bt{display:inline-flex;align-items:center;gap:6px;margin-top:4px;padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
 .res-dois{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -1016,22 +1016,23 @@ function situacaoDoCartao(x,a){
 }
 // último dia para pagar: o maior entre o vencimento do boleto e o prazo do edital (que pode ter sido prorrogado)
 function prazoPagamento(x){ return [x.boleto_venc,x.pag_fim].filter(v=>/^\d{4}-\d{2}-\d{2}$/.test(v||"")).sort().pop()||""; }
-// selos da ida e da volta: aparecem quando há o trecho cadastrado (avião ou carro) e ele ainda não passou
+// selo do trajeto conforme o momento da viagem: antes da ida, só a ida; depois que a ida passou, só a volta
 function chipsTrajeto(x){
-  let h="";
+  const agora=new Date();
   for(const [lado,rot] of [["ida","Ida"],["volta","Volta"]]){
     for(const v of Object.values(x.viagens||{})){
       const tp=v&&v.transporte; if(!tp||!tp.tipo||!tp[lado]) continue;
       const aviao=tp.tipo!=="carro", tr=aviao?(tp[lado].trechos||[]):[], t0=aviao?(tr.find(t=>t.partida_data||t.partida_hora)||null):tp[lado];
       const data=aviao?(t0&&t0.partida_data):tp[lado].data, hora=aviao?(t0&&t0.partida_hora):tp[lado].hora;
-      if(!data || diasAte(data)<0) continue;
+      if(!data) continue;
+      const parte=parseData(data); if(hora){ const [h,m]=hora.split(":").map(Number); parte.setHours(h||0,m||0); } else parte.setHours(23,59);
+      if(parte<agora) continue;   // esse trecho já passou
       const n=diasAte(data), quando=n===0?"hoje":n===1?"amanhã":fmtCurta(data).slice(0,5);
       const rota=aviao?[tr[0]&&tr[0].de, tr.length&&tr[tr.length-1].para].filter(Boolean).join(" → "):[tp[lado].origem,tp[lado].destino].filter(Boolean).join(" → ");
-      h+=`<span class="chip trajeto ${lado}">${aviao?SVG_AVIAO:SVG_CARRO}${rot} ${quando}${hora?" "+hora:""}${rota?" · "+esc(rota):""}</span>`;
-      break;
+      return `<span class="chip trj trj-${lado}">${aviao?SVG_AVIAO:SVG_CARRO}${rot} ${quando}${hora?" "+hora:""}${rota?" · "+esc(rota):""}</span>`;
     }
   }
-  return h;
+  return "";
 }
 function cardHTML(x){
   const a=andamento(x);
@@ -1061,7 +1062,7 @@ function cardHTML(x){
     const tp=v.transporte||{}, aviao=tp.tipo==="aviao";
     const transpOk = tp.tipo==="carro" || (aviao && ((tp.ida&&tp.ida.trechos||[]).some(t=>t.voo||t.partida_hora||t.cia) || (tp.ida&&tp.ida.localizador)));
     const hospOk = !!(v.hospedagem && (v.hospedagem.nome||v.hospedagem.logradouro||v.hospedagem.codigo||v.hospedagem.plataforma));
-    const idaNoSelo = transpOk && /chip trajeto ida/.test(chipsTrajeto(x));
+    const idaNoSelo = transpOk && /chip trj trj-ida/.test(chipsTrajeto(x));
     chipsViagem = (idaNoSelo?"":`<span class="chip ${transpOk?"ok":"pend"}">${tp.tipo==="carro"?SVG_CARRO:SVG_AVIAO}${transpOk?(tp.tipo==="carro"?"Carro reservado":"Voo reservado"):(tp.tipo==="carro"?"Carro pendente":"Transporte pendente")}</span>`)
       + `<span class="chip ${hospOk?"ok":"pend"}">${SVG_HOTEL}${hospOk?"Hospedagem reservada":"Hospedagem pendente"}</span>`;
   }
@@ -2063,7 +2064,7 @@ iniciarLogin();
 setInterval(render, 60*60*1000); // atualiza a contagem se o app ficar aberto
 
 // Atualização do app: sempre confere se há versão nova (sem usar o cache do navegador) e recarrega sozinho
-const APP_VERSAO=140;
+const APP_VERSAO=141;
 $("versaoApp").textContent="versão "+APP_VERSAO;
 if("serviceWorker" in navigator && location.protocol.startsWith("http")){
   navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(reg=>{
