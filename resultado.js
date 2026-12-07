@@ -44,17 +44,19 @@ function selosResultado(x, o) {
   if (!txt) return `<span class="chip">Fase ${n}: informe o resultado</span>`;
   const pct = aproveitamento(f), min = minimoPct(f), prev = f.fonte === "preliminar", ia = f.fonte === "ia";
   const temAc = f.acertos !== "" && f.acertos != null;
-  let h = `<span class="chip res">${n}ª fase: ${esc(temAc ? `${f.acertos} acertos${pct !== null ? ` (${fmtNum(pct)}%)` : ""}` : `nota ${f.nota}`)}${prev ? " · prévia" : ia ? " · Gemini" : ""}</span>`;
+  let h = `<span class="chip res">${n}ª fase: ${esc(temAc ? `${f.acertos} acertos${pct !== null ? ` (${fmtNum(pct)}%)` : ""}` : `nota ${f.nota}`)}${prev ? (f.gab ? " · gabarito preliminar" : " · prévia") : ia ? " · Gemini" : ""}</span>`;
   if (min !== null && pct !== null) {
     if (pct >= min) h += `<span class="chip ok">✓ atinge a nota mínima (${fmtNum(min)}%)</span>`;
     else {
       const tot = f.objetivas && +f.objetivas.total;
       const falta = temAc && tot ? Math.ceil((min - pct) / 100 * tot - 1e-9) : null;
-      h += `<span class="chip warn">abaixo da nota mínima${falta ? `: faltam ${falta} acerto${falta > 1 ? "s" : ""}` : ""}</span>`;
+      h += `<span class="chip warn">abaixo da nota mínima${falta ? `: falta${falta > 1 ? "m" : ""} ${falta} acerto${falta > 1 ? "s" : ""}` : ""}</span>`;
     }
   }
   const pos = parseInt(String(f.classificacao || ""), 10), corte = corteDaFase(x, f);
   if (pos && corte) h += pos <= corte ? `<span class="chip ok">✓ dentro do corte (até ${corte}º)</span>` : `<span class="chip warn">fora do corte (até ${corte}º)</span>`;
+  const rec = !ia && f.gab ? (f.gab.recurso || []).length : 0;
+  if (rec) h += `<span class="chip warn">${rec} ${rec > 1 ? "questões" : "questão"} com recurso sugerido</span>`;
   const conf = ia && f.ia ? (f.ia.conferir || []).length : 0;
   if (conf) h += `<span class="chip warn">${conf} ${conf > 1 ? "questões" : "questão"} para conferir</span>`;
   const prox = ia ? "aguardando gabarito preliminar" : prev ? "aguardando gabarito definitivo"
@@ -69,7 +71,7 @@ function htmlResultadoFase(f, i) {
   const t = textoResultado(f);
   const fonte = f.fonte === "ia" ? " · estimativa do Gemini" : f.fonte === "preliminar" ? " · prévia pelo gabarito preliminar" : f.fonte === "definitivo" ? " · pelo gabarito definitivo" : "";
   return `${t ? `<div class="note"><b>Resultado:</b> ${esc(t)}${f.classificacao ? ` · classificação ${esc(f.classificacao)}` : ""}<i>${esc(fonte)}</i></div>` : ""}
-    <div class="res-bts">${f.fonte === "ia" && f.ia ? `<button type="button" class="fase-res-bt" data-iaver="${i}">📄 Ver correção da IA</button>` : ""}<button type="button" class="fase-res-bt" data-resfase="${i}">📝 ${t ? "Atualizar" : "Informar"} resultado desta fase ›</button></div>`;
+    <div class="res-bts">${f.ia ? `<button type="button" class="fase-res-bt" data-iaver="${i}">📄 Ver correção${f.gab ? "" : " da IA"}</button>` : ""}<button type="button" class="fase-res-bt" data-resfase="${i}">📝 ${t ? "Atualizar" : "Informar"} resultado desta fase ›</button></div>`;
 }
 
 // ---------- janela de resultado da fase ----------
@@ -108,7 +110,7 @@ function abrirResultadoFase(id, i) {
     $("rsPct").innerHTML = p === null ? "" : `Aproveitamento: <b>${fmtNum(p)}%</b>` + (m === null ? "" : p >= m ? ` · atinge a nota mínima (${fmtNum(m)}%)` : ` · abaixo da nota mínima (${fmtNum(m)}%)`);
   };
   ["rsAc", "rsNota"].forEach(k => { if ($(k)) $(k).oninput = atualizaPct; });
-  resAtual.ia = f.ia || null; resAtual.x = x; resAtual.f = f; resAtual.docs = [];
+  resAtual.ia = f.ia || null; resAtual.gab = f.gab || null; resAtual.x = x; resAtual.f = f; resAtual.docs = [];
   $("rsFonte").onchange = desenharBlocoIA; desenharBlocoIA();
   atualizaPct();
   $("rsAnexar").onclick = () => $("rsArq").click();
@@ -144,7 +146,8 @@ function salvarResultadoFase() {
   if ($("rsAc")) f.acertos = $("rsAc").value === "" ? "" : +$("rsAc").value;
   f.nota = $("rsNota").value.trim(); f.classificacao = $("rsClass").value.trim(); f.obs = $("rsObs").value;
   if (linha) f.resultado_linha = linha;
-  if (f.fonte === "ia" && resAtual.ia) f.ia = resAtual.ia;
+  if (resAtual.ia) f.ia = resAtual.ia;
+  if (resAtual.gab) f.gab = resAtual.gab;
   if (arquivo) { arq("gravar", `${id}:res:${f.uid}`, arquivo).catch(() => {}); f.resultado_arquivo = { nome: arquivo.name }; }
   x.atualizado = new Date().toISOString();
   salvar(); render();
@@ -165,15 +168,16 @@ document.addEventListener("click", e => {
 // questões que começam numa página e terminam na outra); PDF vai inteiro, pedindo 25 questões por vez.
 function desenharBlocoIA() {
   const box = $("rsIA"); if (!box || !resAtual) return;
-  if ($("rsFonte").value !== "ia") { box.innerHTML = ""; return; }
+  if ($("rsFonte").value !== "ia") { box.innerHTML = htmlBlocoGabarito(); ligarBlocoGabarito(); return; }
   const ia = resAtual.ia, n = resAtual.docs.length;
   if (ia && !resAtual.refazer) {
     const conf = (ia.conferir || []).length, m = minimoPct(resAtual.f), pct = ia.total ? Math.round(ia.acertos / ia.total * 1000) / 10 : null;
     box.innerHTML = `<div class="ia-ok"><div><b>✓ Corrigido pelo Gemini</b> <span class="note">· ${esc(new Date(ia.quando).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }))} · ${ia.acertos} de ${ia.total}</span></div>
       <div>${m !== null && pct !== null ? (pct >= m ? `<span class="chip ok">✓ atinge a nota mínima (${fmtNum(m)}%)</span>` : `<span class="chip warn">abaixo da nota mínima (${fmtNum(m)}%)</span>`) : ""}${conf ? ` <span class="chip warn">${conf} para conferir</span>` : ""}</div>
-      <div class="ia-linha"><button type="button" class="mini-bt" id="rsIAver">📄 Ver correção</button><button type="button" class="mini-bt" id="rsIArefazer">↻ Corrigir de novo</button></div></div>`;
+      <div class="ia-linha"><button type="button" class="mini-bt" id="rsIAver">📄 Ver correção</button><button type="button" class="mini-bt" id="rsIAgab">📎 Gabarito da banca</button><button type="button" class="mini-bt" id="rsIArefazer">↻ Corrigir de novo</button></div></div>`;
     $("rsIAver").onclick = () => verCorrecaoIA(resAtual.x, resAtual.f, resAtual.ia, true);
     $("rsIArefazer").onclick = () => { resAtual.refazer = true; desenharBlocoIA(); };
+    $("rsIAgab").onclick = () => { $("rsFonte").value = "preliminar"; desenharBlocoIA(); $("rsGab").click(); };
     return;
   }
   box.innerHTML = `<div class="ia-linha"><button type="button" class="mini-bt" id="rsDocsBt">📎 Caderno e folha de respostas${n ? ` <span class="cont">${n}</span>` : ""}</button><input type="file" id="rsDocs" accept="image/*,application/pdf" multiple hidden>
@@ -229,11 +233,12 @@ function calcularIA(ia) {
   ia.conferir = ia.questoes.filter(q => q.c === "baixa").map(q => q.n);
   return ia;
 }
-function verCorrecaoIA(x, f, ia, podeUsar) {
+function verCorrecaoIA(x, f, ia, podeUsar, gab) {
+  gab = gab || ((resAtual && resAtual.f === f) ? resAtual.gab : f.gab) || null;
   const tot = ia.total, pct = tot ? Math.round(ia.acertos / tot * 1000) / 10 : 0, m = minimoPct(f);
   const margem = m !== null ? Math.round((pct - m) / 100 * tot) : null;
   const erradas = ia.questoes.filter(q => q.s && q.s !== "?" && q.s !== q.g);
-  const qHTML = q => `<details class="ia-q"><summary><b>${q.n}</b> Sua ${esc(q.s || "—")} · Gemini ${esc(q.g)} ${q.s === q.g ? `<span class="v">✓</span>` : `<span class="x">✗</span>`}${q.c === "baixa" ? ` <span class="note">· confiança baixa</span>` : ""}</summary><p class="note">${esc(q.m ? q.m + ". " : "")}${esc(q.fu || "")}</p></details>`;
+  const qHTML = q => `<details class="ia-q"><summary><b>${q.n}</b> Sua ${esc(q.s || "—")} · Gemini ${esc(q.g)}${gab && gab.resp[q.n] ? ` · Banca ${esc(gab.resp[q.n] === "X" ? "anulada" : gab.resp[q.n])}` : ""} ${q.s === ((gab && gab.resp[q.n] && gab.resp[q.n] !== "X") ? gab.resp[q.n] : q.g) || (gab && gab.resp[q.n] === "X") ? `<span class="v">✓</span>` : `<span class="x">✗</span>`}${gab && gab.recurso.includes(q.n) ? ` <span class="note">· recurso sugerido</span>` : ""}${q.c === "baixa" ? ` <span class="note">· confiança baixa</span>` : ""}</summary><p class="note">${esc(q.m ? q.m + ". " : "")}${esc(q.fu || "")}</p></details>`;
   $("iaConteudo").innerHTML = `
     <div class="dlg-head"><div style="flex:1;min-width:0"><h2>Correção pelo Gemini</h2><p class="sub">${esc(f.nome || "")} · ${esc(x.nome)}</p></div><button type="button" class="close" data-close aria-label="Fechar">×</button></div>
     <div class="ia-resumo"><div class="ia-big">${ia.acertos} <span>de ${tot} (${fmtNum(pct)}%)</span></div>
@@ -244,7 +249,9 @@ function verCorrecaoIA(x, f, ia, podeUsar) {
     <div><h4>Por matéria</h4><table class="ia-tab">${ia.materias.map(r => `<tr><td>${esc(r.m)}</td><td>${r.a} / ${r.n}</td></tr>`).join("")}</table></div>
     <div><h4>Suas respostas × Gemini <span class="note">(${erradas.length} diferentes)</span></h4>${erradas.map(qHTML).join("") || `<p class="note">Nenhuma diferença.</p>`}
       <details class="ia-q"><summary class="note">Ver todas as ${ia.questoes.length} questões</summary>${ia.questoes.map(qHTML).join("")}</details></div>
-    <div class="actions">${podeUsar ? `<button type="button" id="iaFechar">Voltar</button><button type="button" class="primary" id="iaUsar">Usar este resultado</button>` : `<button type="button" data-close>Fechar</button>`}</div>`;
+    ${gab ? `<div><h4>Gabarito ${gab.tipo} da banca</h4><p class="note" style="color:var(--ink)"><b>${gab.acertos} acertos</b>${gab.recurso.length ? ` · recurso sugerido: ${gab.recurso.join(", ")}` : " · nenhum recurso sugerido"}${gab.anuladas.length ? ` · anuladas: ${gab.anuladas.join(", ")}` : ""}</p></div>` : ""}
+    <div class="actions" style="justify-content:space-between"><button type="button" class="mini-bt" id="iaPdf">📄 Baixar correção (PDF)</button><span style="display:flex;gap:8px">${podeUsar ? `<button type="button" id="iaFechar">Voltar</button><button type="button" class="primary" id="iaUsar">Usar este resultado</button>` : `<button type="button" data-close>Fechar</button>`}</span></div>`;
+  $("iaPdf").onclick = () => imprimirCorrecao(x, f, ia, gab);
   $("iaConteudo").querySelectorAll("[data-iamarc]").forEach(sel => sel.onchange = () => {
     const q = ia.questoes.find(z => z.n === +sel.dataset.iamarc); if (q) q.s = sel.value || "?";
     calcularIA(ia); verCorrecaoIA(x, f, ia, podeUsar);
@@ -270,4 +277,65 @@ function usarResultadoIA(ia) {
   $("rsAc") && $("rsAc").oninput && $("rsAc").oninput();
   desenharBlocoIA();
   const aviso = $("rsAvisoIA"); if (aviso) aviso.hidden = false;
+}
+
+// ---------- gabarito da banca: recalcula com as respostas já lidas pela IA ----------
+function htmlBlocoGabarito() {
+  const ia = resAtual.ia, g = resAtual.gab; if (!ia) return "";
+  const info = g ? `<p class="note" style="margin:4px 0 0;font-size:12px">✓ Gabarito ${g.tipo === "definitivo" ? "definitivo" : "preliminar"} lido: <b style="color:var(--ink)">${g.acertos} acertos</b>${g.recurso.length ? ` · recurso sugerido: ${g.recurso.join(", ")}` : ""}${g.anuladas.length ? ` · anuladas: ${g.anuladas.join(", ")}` : ""}</p>` : "";
+  return `<div class="ia-linha"><button type="button" class="mini-bt" id="rsGabBt">📎 Gabarito da banca (PDF)</button><input type="file" id="rsGab" accept="application/pdf,.pdf,image/*" hidden>
+    ${g ? `<button type="button" class="mini-bt" id="rsIAver2">📄 Ver correção</button>` : ""}</div>
+    <p class="note" id="rsGabSt" style="margin:4px 0 0;font-size:12px">${g ? "" : "O app recalcula com as suas respostas já lidas pela IA."}</p>${info}`;
+}
+function ligarBlocoGabarito() {
+  if (!$("rsGabBt")) return;
+  $("rsGabBt").onclick = () => $("rsGab").click();
+  $("rsGab").onchange = lerGabaritoBanca;
+  if ($("rsIAver2")) $("rsIAver2").onclick = () => verCorrecaoIA(resAtual.x, resAtual.f, resAtual.ia, false, resAtual.gab);
+}
+async function lerGabaritoBanca() {
+  const inp = $("rsGab"), arq0 = inp.files[0]; inp.value = ""; if (!arq0) return;
+  const { x, f, ia } = resAtual, st = $("rsGabSt");
+  st.textContent = "Lendo o gabarito…";
+  try {
+    const pdf = /pdf/i.test(arq0.type) || /\.pdf$/i.test(arq0.name);
+    const texto = pdf ? (await textoDoPdf(arq0, 60)).slice(0, 60000) : "";
+    const tipoCad = (String(f.obs || "") + " " + String(x.obs || "")).match(/tipo\s*0?(\d)/i);
+    const p = `${pdf ? "Texto de um" : "Imagem de um"} GABARITO de prova objetiva de concurso. Extraia o gabarito do cargo "${x.cargo || ""}"${tipoCad ? `, caderno/tipo ${tipoCad[1]}` : ", caderno/tipo 1 (ou o único, se não houver tipos)"}. Para cada questão, a letra correta; questão anulada: "X". Diga também se o gabarito é "preliminar" ou "definitivo". Responda só em JSON: {"tipo":"preliminar"|"definitivo","cargo":string,"caderno":string,"respostas":{"<número>":"A".."E" ou "X"}}${pdf ? "\n\nTEXTO:\n" + texto : ""}`;
+    const r = await gemini(p, { ms: 180000, temperatura: 0, ...(pdf ? {} : { partes: [await fotoParaParte(arq0)] }) });
+    const resp = {}; Object.entries(r.respostas || {}).forEach(([k, v]) => { const n = parseInt(k, 10), L = String(v || "").trim().toUpperCase().charAt(0); if (n && "ABCDEX".includes(L) && L) resp[n] = L; });
+    const nums = Object.keys(resp); if (nums.length < 10) throw new Error("não encontrei o gabarito do seu cargo nesse arquivo");
+    let acertos = 0; const recurso = [], anuladas = [];
+    for (const q of ia.questoes) {
+      const b = resp[q.n]; if (!b) continue;
+      if (b === "X") { anuladas.push(q.n); acertos++; continue; }
+      if (q.s === b) acertos++;
+      else if (q.s && q.s === q.g && q.c === "alta") recurso.push(q.n);   // você marcou o que o Gemini, com confiança alta, considera certo
+    }
+    resAtual.gab = { tipo: r.tipo === "definitivo" ? "definitivo" : "preliminar", resp, acertos, recurso, anuladas, quando: new Date().toISOString(), cargo: r.cargo || "", caderno: r.caderno || "" };
+    const escala = String(f.criterio || "").match(/de (\d+) pontos/), tot = ia.total;
+    $("rsFonte").value = resAtual.gab.tipo;
+    if ($("rsAc")) $("rsAc").value = acertos;
+    $("rsNota").value = String(escala && tot ? Math.round(acertos * (+escala[1]) / tot * 100) / 100 : acertos).replace(".", ",");
+    const obsUser = $("rsObs").value.split("\n").filter(l => l.trim() && !/^(Conferir com o gabarito|Recurso sugerido)/.test(l)).join("\n");
+    if (recurso.length) $("rsObs").value = (obsUser ? obsUser + "\n" : "") + `Recurso sugerido: ${recurso.length > 1 ? "questões" : "questão"} ${recurso.join(", ").replace(/, (\d+)$/, " e $1")} (a banca diverge da sua resposta, que o Gemini considera certa).`;
+    ["rsFonte", "rsAc", "rsNota", "rsObs"].forEach(k => $(k) && $(k).classList.add("auto"));
+    $("rsAc") && $("rsAc").oninput && $("rsAc").oninput();
+    $("rsAvisoIA").hidden = false; $("rsAvisoIA").textContent = "Em amarelo: recalculado pelo gabarito da banca. Confira e toque em Salvar.";
+    desenharBlocoIA();
+  } catch (e) { st.textContent = "Não consegui ler o gabarito: " + e.message + "."; }
+}
+
+// ---------- correção em PDF (impressão do navegador: "Salvar como PDF") ----------
+function imprimirCorrecao(x, f, ia, gab) {
+  const linhas = ia.questoes.map(q => { const b = gab && gab.resp[q.n]; const certa = b && b !== "X" ? b : q.g; const ok = b === "X" || q.s === certa;
+    return `<tr><td>${q.n}</td><td>${esc(q.m || "")}</td><td>${esc(q.s || "—")}</td><td>${esc(q.g)}${q.c === "baixa" ? "*" : ""}</td>${gab ? `<td>${esc(b === "X" ? "anulada" : b || "—")}</td>` : ""}<td>${ok ? "✓" : "✗"}</td><td>${esc(q.fu || "")}</td></tr>`; }).join("");
+  const ac = gab ? gab.acertos : ia.acertos, tot = ia.total;
+  $("impressao").innerHTML = `<div style="font:10pt/1.4 sans-serif">
+    <h2 style="margin:0">Correção da prova objetiva · ${esc(f.nome || "")}</h2><p style="margin:2px 0 10px">${esc(x.nome)}${x.cargo ? " · " + esc(x.cargo) : ""}${f.data ? " · prova em " + esc(fmtCurta(f.data)) : ""}</p>
+    <p><b>${ac} de ${tot} (${fmtNum(Math.round(ac / tot * 1000) / 10)}%)</b> ${gab ? `pelo gabarito ${gab.tipo} da banca` : "pela correção do Gemini (estimativa)"}${minimoPct(f) !== null ? ` · nota mínima ${fmtNum(minimoPct(f))}%` : ""}</p>
+    ${gab && gab.recurso.length ? `<p>Recurso sugerido: questões ${gab.recurso.join(", ")}.</p>` : ""}${gab && gab.anuladas.length ? `<p>Anuladas: ${gab.anuladas.join(", ")}.</p>` : ""}
+    <table style="border-collapse:collapse;width:100%" border="1" cellpadding="3"><tr><th>Nº</th><th>Matéria</th><th>Sua</th><th>Gemini</th>${gab ? "<th>Banca</th>" : ""}<th></th><th>Fundamento</th></tr>${linhas}</table>
+    <p style="font-size:8pt">* confiança baixa. Documento de estudo gerado pelo app Meus Concursos; a correção da IA é uma estimativa.</p></div>`;
+  setTimeout(() => window.print(), 80);
 }
