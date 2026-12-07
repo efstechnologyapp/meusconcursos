@@ -62,7 +62,7 @@ function selosResultado(x, o) {
   const prox = ia ? "aguardando gabarito preliminar" : prev ? "aguardando gabarito definitivo"
     : f.classificacao ? `classificação: ${f.classificacao}`
     : f.fonte === "oficial" ? "aguardando classificação" : "aguardando classificação e nota de corte";
-  h += `<span class="chip">${esc(prox)}</span>`;
+  h += `<span class="chip">${esc(prox)} (${n}ª fase)</span>`;
   return h;
 }
 

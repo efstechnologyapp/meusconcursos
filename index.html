@@ -569,6 +569,7 @@ fieldset{border:none;padding:0;margin:0;display:contents}
 .pf-aviso{flex:1;font-size:12px;color:#c0392b}
 .card-bloco{display:flex;flex-direction:column}
 .note.blk b{color:var(--ink);font-weight:600}.note.blk div+div{margin-top:6px}
+.chip.trajeto{background:#e3ecff;color:#1d3a8a;font-weight:600}.chip.trajeto.volta svg{transform:scaleX(-1)}
 .chip.res{background:var(--ink);color:var(--surface);font-weight:600}.chip.warn{background:#f6d7a7;color:#6b3d00}
 .fase-res-bt{display:inline-flex;align-items:center;gap:6px;margin-top:4px;padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
 .res-dois{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -1015,6 +1016,23 @@ function situacaoDoCartao(x,a){
 }
 // último dia para pagar: o maior entre o vencimento do boleto e o prazo do edital (que pode ter sido prorrogado)
 function prazoPagamento(x){ return [x.boleto_venc,x.pag_fim].filter(v=>/^\d{4}-\d{2}-\d{2}$/.test(v||"")).sort().pop()||""; }
+// selos da ida e da volta: aparecem quando há o trecho cadastrado (avião ou carro) e ele ainda não passou
+function chipsTrajeto(x){
+  let h="";
+  for(const [lado,rot] of [["ida","Ida"],["volta","Volta"]]){
+    for(const v of Object.values(x.viagens||{})){
+      const tp=v&&v.transporte; if(!tp||!tp.tipo||!tp[lado]) continue;
+      const aviao=tp.tipo!=="carro", tr=aviao?(tp[lado].trechos||[]):[], t0=aviao?(tr.find(t=>t.partida_data||t.partida_hora)||null):tp[lado];
+      const data=aviao?(t0&&t0.partida_data):tp[lado].data, hora=aviao?(t0&&t0.partida_hora):tp[lado].hora;
+      if(!data || diasAte(data)<0) continue;
+      const n=diasAte(data), quando=n===0?"hoje":n===1?"amanhã":fmtCurta(data).slice(0,5);
+      const rota=aviao?[tr[0]&&tr[0].de, tr.length&&tr[tr.length-1].para].filter(Boolean).join(" → "):[tp[lado].origem,tp[lado].destino].filter(Boolean).join(" → ");
+      h+=`<span class="chip trajeto ${lado}">${aviao?SVG_AVIAO:SVG_CARRO}${rot} ${quando}${hora?" "+hora:""}${rota?" · "+esc(rota):""}</span>`;
+      break;
+    }
+  }
+  return h;
+}
 function cardHTML(x){
   const a=andamento(x);
   // enquanto uma fase anterior aguarda resultado, o cartão mostra essa fase (a seguinte só vale se houver aprovação)
@@ -1043,7 +1061,8 @@ function cardHTML(x){
     const tp=v.transporte||{}, aviao=tp.tipo==="aviao";
     const transpOk = tp.tipo==="carro" || (aviao && ((tp.ida&&tp.ida.trechos||[]).some(t=>t.voo||t.partida_hora||t.cia) || (tp.ida&&tp.ida.localizador)));
     const hospOk = !!(v.hospedagem && (v.hospedagem.nome||v.hospedagem.logradouro||v.hospedagem.codigo||v.hospedagem.plataforma));
-    chipsViagem = `<span class="chip ${transpOk?"ok":"pend"}">${tp.tipo==="carro"?SVG_CARRO:SVG_AVIAO}${transpOk?(tp.tipo==="carro"?"Carro reservado":"Voo reservado"):(tp.tipo==="carro"?"Carro pendente":"Transporte pendente")}</span>`
+    const idaNoSelo = transpOk && /chip trajeto ida/.test(chipsTrajeto(x));
+    chipsViagem = (idaNoSelo?"":`<span class="chip ${transpOk?"ok":"pend"}">${tp.tipo==="carro"?SVG_CARRO:SVG_AVIAO}${transpOk?(tp.tipo==="carro"?"Carro reservado":"Voo reservado"):(tp.tipo==="carro"?"Carro pendente":"Transporte pendente")}</span>`)
       + `<span class="chip ${hospOk?"ok":"pend"}">${SVG_HOTEL}${hospOk?"Hospedagem reservada":"Hospedagem pendente"}</span>`;
   }
   const stChip = !a.ativo ? "" : esperando ? "" : `<span class="chip">${esc(situacaoDoCartao(x,a))}</span>`;
@@ -1055,7 +1074,7 @@ function cardHTML(x){
   return `<button class="card" type="button" data-id="${esc(x.id)}">
     <div class="date">${x.logo?`<img class="logo" src="${x.logo}" alt="">`:`<span class="sigla">${esc(siglaDoOrgao(x.nome))}</span>`}${d?`<span class="m">${rotuloDatas(datasDaEtapa(x,a.prox.i))}</span>`:esperando?`<span class="m">${rotuloDatas(datasDaEtapa(x,esperando.i))}</span>`:""}</div>
     <div class="info"><h3>${esc(x.nome)}</h3>${sub?`<p>${esc(sub)}</p>`:""}${tv?`<p class="vagas-l"><b>${esc(tv.tot)}</b>${tv.det?" · "+esc(tv.det):""}</p>`:""}${aprovadas}${faseTxt?`<p class="fase-prox">${esc(faseTxt)}</p>`:""}${depois?`<p class="note">Depois, se aprovado: ${esc(depois.f.nome)} · ${esc(fmtCurta(depois.f.data))}</p>`:""}</div>
-    <div class="right"><span class="count ${c.c}">${c.t}</span>${chipBoleto}${stChip}${esperando?selosResultado(x,esperando):""}${chipsViagem}${passo}</div>
+    <div class="right">${esperando?"":`<span class="count ${c.c}">${c.t}</span>`}${chipBoleto}${chipsTrajeto(x)}${stChip}${esperando?selosResultado(x,esperando):""}${chipsViagem}${passo}</div>
   </button>`;
 }
 
@@ -2044,7 +2063,7 @@ iniciarLogin();
 setInterval(render, 60*60*1000); // atualiza a contagem se o app ficar aberto
 
 // Atualização do app: sempre confere se há versão nova (sem usar o cache do navegador) e recarrega sozinho
-const APP_VERSAO=139;
+const APP_VERSAO=140;
 $("versaoApp").textContent="versão "+APP_VERSAO;
 if("serviceWorker" in navigator && location.protocol.startsWith("http")){
   navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(reg=>{
