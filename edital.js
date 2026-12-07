@@ -362,6 +362,7 @@ function interpretarEdital(textoBruto, tipoForcado, estrutura) {
   r.tipo = (tipoForcado && MODELOS[tipoForcado]) ? tipoForcado : detectarTipo(plano);
   r.fasesDatas = datasDasFases(plano, r.tipo);
   r.notas = notasDasFases(plano, r.tipo);
+  r.criterios = criteriosDasFases(plano, r.tipo);
   r.portoesMin = regraPortoes(plano);
   r.composicao = composicaoDasFases(plano, textoBruto.split("\n"), r.tipo, estrutura);
   r.previsoes = previsoesDasFases(plano, r.tipo);
@@ -788,6 +789,141 @@ function notasDasFases(plano, tipo) {
   });
 }
 
+// ---------- Critério para passar em cada fase ----------
+// Procura nos itens do edital as regras de aprovação ("nota igual ou superior a 70 pontos",
+// "aproveitamento igual ou superior a 60%", "até o limite de 4 vezes o número de vagas"...)
+// e liga cada regra à fase a que ela se refere.
+const CRIT_REGRA = /igual ou superior a|n[aã]o inferior a|no m[ií]nimo|(?:nota|pontua[cç][aã]o|aproveitamento|percentual|m[eé]dia)[^.]{0,15}m[ií]nim[ao]|m[ií]nimo de \d|at[eé] o limite de|mais bem classificad|at[eé] a \d+ª? (?:posi|coloca)|maiores notas|primeiros (?:colocad|classificad)|(?:nota|m[eé]dia)[^.]{0,30}inferior a \d|dever[aá] obter (?:no m[ií]nimo )?\d/i;
+const CRIT_EFEITO = /aprova[cç][aã]o|aprovad|habilitad|classificad|classificar|avan[cç]ar|eliminad|corrigid|convocad|reprovad|admitid/i;
+const CRIT_FORA = /\bidade\b|fra[cç][aã]o|vagas (?:oferecidas|do edital) for|frequ[eê]ncia|tempo de experi|empate|igualdade|isen[cç]|\btaxa\b|curso de forma|exame m[eé]dico|psicol[oó]gic|investiga[cç][aã]o social|aptid[aã]o f[ií]sica|heteroidentifica|per[ií]cia|tempo de (?:servi|ativ)|anos? de (?:atividade|pr[aá]tica)|caracteres|linhas|\bhoras?\b|interregno|antecedência/i;
+function categoriaDaFase(nome) {
+  if (/objetiva|preambular/i.test(nome)) return "obj";
+  if (/senten[cç]a/i.test(nome)) return "sent";
+  if (/discursiva|escrita|pe[cç]a|reda[cç]/i.test(nome)) return "disc";
+  if (/oral/i.test(nome)) return "oral";
+  if (/t[ií]tulos/i.test(nome)) return "tit";
+  if (/inscri[cç][aã]o definitiva/i.test(nome)) return "def";
+  return "";
+}
+const CRIT_CAT = {
+  obj: /provas? objetivas?|prova preambular|objetiva seletiva|\b(?:n[ao]s?|d[ao]s?) objetivas?\b/i,
+  sent: /senten[cç]as?|prova (?:escrita )?pr[aá]tica|segunda prova escrita/i,
+  disc: /provas? (?:escritas?|discursivas?)|\(discursiva\)|pe[cç]a cautelar/i,
+  oral: /provas? orais?|prova oral/i,
+  tit: /(?:prova|avalia[cç][aã]o) de t[ií]tulos/i,
+  def: /inscri[cç][aã]o definitiva/i
+};
+// Resumo curto de uma regra de aprovação: "Nota mínima: 60% do total, com mínimo de 30% em cada bloco".
+// Regras só para cotistas ficam de fora (o resumo é o da ampla concorrência).
+function resumirCriterio(fr) {
+  if (/reservad|negr[oa]s|pret[oa]s|defici[eê]ncia|ind[ií]gena|quilombola|redutor/i.test(fr.slice(0, 160))) return null;
+  const num = v => v.replace(/\.(?=\d{3}\b)/g, "");
+  const un = u => !u ? "" : /%/.test(u) ? "%" : /acert|quest/i.test(u) ? " acertos" : " pontos";
+  // limite de classificados
+  if (/maiores notas|mais bem classificad|at[eé] o limite|primeiros (?:colocad|classificad)|dentro do limite/i.test(fr)) {
+    const vezes = fr.match(/(\d+)\s*(?:\([^)]*\)\s*)?vezes o n[uú]mero de vagas/i);
+    const qts = [...fr.matchAll(/\bos\s+(\d[\d.]*)\s*(?:\[[^\]]*\]\s*|\([^)]*\)\s*)?(?:candidat|primeir)|(\d[\d.]*)\s*(?:\([^)]*\)\s*)?primeiros/gi)].map(m => num(m[1] || m[2]));
+    const emp = /empatad/i.test(fr) ? ", incluídos os empatados" : "";
+    if (vezes) return `Classificação: só segue quem ficar até ${+vezes[1]} vezes o número de vagas${emp}`;
+    if (qts.length > 1 && /inscritos/i.test(fr)) return `Classificação: só seguem os ${qts.slice(0, -1).join(", ")} ou ${qts[qts.length - 1]} mais bem classificados, conforme o número de inscritos${emp}`;
+    if (qts.length) return `Classificação: só seguem os ${qts[0]} mais bem classificados${emp}`;
+    const pos = fr.match(/at[eé] (?:a )?(\d[\d.]*)ª/i);
+    if (pos) return `Classificação: só segue quem ficar até a ${num(pos[1])}ª posição (veja o quadro do edital)`;
+    return null;
+  }
+  const V = String.raw`(\d[\d.,]*\d|\d)\s*(%|pontos?|acertos?|quest[oõ]es)?`;
+  const limpaV = v => v.replace(/[.,]+$/, "").replace(/,0+$/, "");
+  const doTotal = /do total|no total|total da prova|m[eé]dia final|m[eé]dia geral/i.test(fr);
+  const escala = fr.match(/(?:escala de 0 a|valer[aá]|pontua[cç][aã]o m[aá]xima (?:ser[aá] )?de|entre 0 e)\s*(\d[\d,]*)/i);
+  // mínimo por bloco/grupo listado ("12 acertos no Bloco I, 9 acertos no Bloco II...")
+  const lista = [...fr.matchAll(/(\d+)\s*(acertos?|quest[oõ]es)\s+(?:nas quest[oõ]es\s+)?(?:n?o|d?o)\s+(Bloco|Grupo)\s+([IVX]+)/gi)];
+  let porUnidade = "";
+  const cada = fr.match(new RegExp(String.raw`(?:m[ií]nim[oa](?: de)?,?|igual ou superior a|n[aã]o inferior a)\s*` + V + String.raw`[^.;]{0,40}?em cada (bloco|grupo|disciplina|uma das senten[cç]as|senten[cç]a|uma delas|prova)`, "i"));
+  if (cada) porUnidade = `${limpaV(cada[1])}${un(cada[2])} em cada ${/senten|delas/i.test(cada[3]) ? "sentença" : cada[3].toLowerCase()}`;
+  else if (lista.length > 1) {
+    const vals = lista.map(m => m[1]), tipo = lista[0][3].toLowerCase();
+    porUnidade = vals.every(v => v === vals[0]) ? `${vals[0]} acertos em cada ${tipo}` : `${vals.slice(0, -1).join(", ")} e ${vals[vals.length - 1]} acertos nos ${tipo}s ${lista.map(m => m[4]).join(", ").replace(/, ([IVX]+)$/, " e $1")}`;
+  }
+  // mínimo geral (do total / média / nota)
+  let total = null;
+  const reTot = new RegExp(String.raw`(?:igual ou superior a|n[aã]o inferior a|nota m[ií]nima de|m[ií]nim[oa] de|no m[ií]nimo,?|dever[aá] obter(?: no m[ií]nimo)?|alcan[cç]ar(?: a nota)?)\s*` + V, "gi");
+  for (const m of fr.matchAll(reTot)) {
+    const depois = fr.slice(m.index + m[0].length, m.index + m[0].length + 60);
+    if (cada && m.index === cada.index) continue;
+    if (lista.length && /^\s*(?:acertos?|quest)/i.test(m[2] || "") && /^\s*(?:nas quest[oõ]es\s+)?(?:n?o|d?o)\s+(?:Bloco|Grupo)/i.test(depois)) continue;
+    if (lista.length > 1 && /^\s*(?:acertos?)?\s*(?:n?o|d?o)\s+(?:Bloco|Grupo)/i.test(depois)) continue;
+    total = { v: limpaV(m[1]), u: un(m[2]), media: /m[eé]dia (?:geral|final)[^.\d]{0,30}$/i.test(fr.slice(Math.max(0, m.index - 40), m.index)) };
+    if (/total|m[eé]dia|geral|final/i.test(depois) || !porUnidade) break;
+  }
+  if (!total && porUnidade) {   // "30% em cada bloco e 60% de acertos no total da prova"
+    const t2 = fr.match(/(\d[\d,]*)\s*(%|pontos?|acertos?)[^.;\d]{0,25}(?:do|no) total/i);
+    if (t2) total = { v: limpaV(t2[1]), u: un(t2[2]) };
+  }
+  const abaixo = fr.match(/(?:nota|m[eé]dia) inferior a\s*(\d[\d,]*)[^.]{0,40}?(?:em )?qualquer/i);
+  if (!total && !porUnidade) return null;
+  let t = "Nota mínima: ";
+  if (total) {
+    const max = escala && escala[1].replace(/,0+$/, "");
+    t += total.media && !total.u ? `média ${total.v}` : total.v + total.u;
+    if (max && total.u !== "%" && total.u !== " acertos") t = t.replace(/ pontos$/, "") + ` de ${max} pontos` + (+max === 100 ? ` (${total.v}%)` : "");
+    const igual = porUnidade && porUnidade.startsWith(total.v);
+    if (porUnidade) t += doTotal && !igual ? " do total, com mínimo de " + porUnidade : " em cada " + porUnidade.replace(/^.* em cada /, "");
+  } else t += porUnidade;
+  if (abaixo) t += `, sem nota abaixo de ${limpaV(abaixo[1])} em nenhuma prova`;
+  return t;
+}
+function criteriosDasFases(plano, tipo) {
+  // cabeçalho de página no meio da frase ("TRIBUNAL DE JUSTIÇA ... | CONCURSO PÚBLICO 2026 35")
+  plano = plano.replace(/\s[A-ZÀ-Ú]{2,}(?:\s+[A-ZÀ-Ú]{1,}){2,}\s*\|\s*[A-ZÀ-Ú ]+\d{4}\s+\d{1,3}(?=\s)/g, "");
+  plano = plano.replace(/\s\d{1,3}(?=\s+(?:ou superior|aproveitamento)\b)/g, "");   // nº de página solto
+  const modelo = MODELOS[tipo] || MODELOS.outro;
+  const cats = modelo.fases.map(f => categoriaDaFase(f.nome));
+  const saida = modelo.fases.map(() => []), catDoItem = {}, vistos = new Set();
+  const ondeCat = (txt, ultima) => {           // posição de cada categoria citada no trecho
+    let melhor = null;
+    for (const [c, re] of Object.entries(CRIT_CAT)) {
+      const g = new RegExp(re.source, "gi"); let m;
+      while ((m = g.exec(txt))) if (!melhor || (ultima ? m.index > melhor.i : m.index < melhor.i)) melhor = { c, i: m.index };
+    }
+    return melhor;
+  };
+  const reItem = /\s(?=\d{1,2}(?:\.\d{1,2}){1,3}\.?\s*[-–]?\s*[A-ZÀ-Ú])/g;
+  const itens = []; let ini = 0, m;
+  while ((m = reItem.exec(plano))) { itens.push([ini, m.index]); ini = m.index + 1; }
+  itens.push([ini, plano.length]);
+  for (const [a, b] of itens) {
+    const item = plano.slice(a, b);
+    if (item.length > 5000) continue;
+    const num = (item.match(/^(\d{1,2}(?:\.\d{1,2}){1,3})/) || [])[1] || "";
+    const frases = item.replace(/^\d{1,2}(?:\.\d{1,2}){1,3}\.?\s*[-–]?\s*/, "").split(/(?<=\.)\s+(?=[A-ZÀ-Ú])/);
+    for (const fr of frases) {
+      if (fr.length < 40 || fr.length > 700 || !/\d/.test(fr) || !CRIT_REGRA.test(fr) || !CRIT_EFEITO.test(fr) || CRIT_FORA.test(fr)) continue;
+      // 1) fase logo depois de "aprovado/habilitado/classificado ... na(s)": é a fase que se mede
+      let cat = null;
+      const apos = fr.match(/(?:aprova[cç][aã]o|aprovad|habilitad|classificad|nota|aproveitamento|pontua[cç][aã]o|m[eé]dia)[^.]{0,60}?(\bn[ao]s?\s+[^.]{0,50})/i);
+      if (apos) { const o = ondeCat(apos[1]); if (o && o.i < 16) cat = o.c; }
+      // 2) senão, a fase citada na própria frase
+      // ("habilitados para a Quinta Etapa (Avaliação de Títulos)" fala da etapa seguinte, não da medida)
+      if (!cat) { const o = ondeCat(fr.replace(/para a (?:pr[oó]xima|\S+) (?:etapa|fase)(?:\s*\([^)]*\))?/gi, "")); if (o) cat = o.c; }
+      // 3) senão, a fase do subitem que a frase cita ("ainda que tenham a nota mínima prevista no subitem 7.1.3")
+      if (!cat) for (const r of fr.matchAll(/subite(?:m|ns)\s+(\d+(?:\.\d+)+)/gi)) if (catDoItem[r[1]]) { cat = catDoItem[r[1]]; break; }
+      // 4) senão, a última fase citada antes do item
+      if (!cat) { const o = ondeCat(plano.slice(Math.max(0, a - 2500), a), true); if (o) cat = o.c; }
+      if (!cat) continue;
+      if (num) catDoItem[num] = cat;
+      const resumo = resumirCriterio(limpar(fr).replace(/(\d[\d.,]*%?)\s*[(\[][a-zà-ú\s,()-]+?[)\]](?=[\s,;.:])/gi, "$1").replace(/\((?:a|as|s|es|os)\)/g, ""));
+      if (!resumo) continue;
+      // enxuga sem mudar o sentido: tira o número por extenso ("70 (setenta)" → "70") e as marcas de gênero ("candidato(a)")
+      const base = limpar(fr).replace(/(\d[\d.,]*%?)\s*[(\[][a-zà-ú\s,()-]+?[)\]](?=[\s,;.:])/gi, "$1").replace(/\((?:a|as|s|es|os)\)/g, "").replace(/\s*\.$/, "") + ".";
+      if (vistos.has(cat + resumo)) continue;      // mesma regra repetida (outro cargo, outra lista)
+      vistos.add(cat + resumo);
+      const txt = resumo + (num ? ` (item ${num})` : "");
+      cats.forEach((c, k) => { if (c === cat && saida[k].length < 4) saida[k].push(txt); });
+    }
+  }
+  return saida.map(l => l.join("\n"));
+}
+
 // Regra geral dos portões: "fechados 30 (trinta) minutos antes do início das provas"
 function regraPortoes(plano) {
   const m = plano.match(/port[oõ]es[^.]{0,200}?fechad[oa]s,?(?:\s+[a-zà-ú]+,?){0,3}\s+(\d{1,3})\s*(?:\([^)]*\)\s*)?minutos\s+antes\s+do\s+in[ií]cio/i);
@@ -836,4 +972,4 @@ function frasesDeConsulta(plano) {
   return out;
 }
 
-if (typeof module !== "undefined") module.exports = { frasesDeConsulta, textoDoPdf, lerListaDoCandidato, acharCandidato, previsoesDasFases, blocosDaTabela, duracoesDasFases, composicaoDasFases, instrucoesDeIdentificacao, notasDasFases, regraPortoes, interpretarEdital, datasNoTrecho, MODELOS, detectarTipo, datasDasFases };
+if (typeof module !== "undefined") module.exports = { criteriosDasFases, frasesDeConsulta, textoDoPdf, lerListaDoCandidato, acharCandidato, previsoesDasFases, blocosDaTabela, duracoesDasFases, composicaoDasFases, instrucoesDeIdentificacao, notasDasFases, regraPortoes, interpretarEdital, datasNoTrecho, MODELOS, detectarTipo, datasDasFases };

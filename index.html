@@ -115,6 +115,8 @@ fieldset{border:none;padding:0;margin:0;display:contents}
 .fase-prox{color:var(--ink)!important;font-weight:500}
 .count.ok{background:var(--ok);color:#fff}
 .chip.ok{background:var(--ok);color:#fff} .chip.bad{background:var(--danger);color:#fff}
+.note.crit{border-left:3px solid var(--accent);background:var(--chip);border-radius:6px;padding:6px 10px;color:var(--ink)}
+.note.crit div+div{margin-top:4px}.note.crit .crit-item{color:var(--muted);font-size:12px;white-space:nowrap}
 #tipoBase{margin:8px 0 0}
 .fases{display:flex;flex-direction:column;gap:10px}
 .fase{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:10px;background:var(--surface)}
@@ -898,7 +900,7 @@ function salvar(opcoes={}){
   catch(e){ toast("Não foi possível salvar neste navegador."); return false; }
 }
 function novoId(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
-function faseVazia(nome="",carater="EC",formato){ return {uid:novoId(),nome,carater,formato:formato||formatoDaFase(nome),data:"",horario:"",fim:"",portoes:"",local:"",situacao:"Aguardando",obs:"",objetivas:{total:"",blocos:[]},escritas:[],acertos:"",nota:"",classificacao:"",duracao:0,turno:""}; }
+function faseVazia(nome="",carater="EC",formato){ return {uid:novoId(),nome,carater,formato:formato||formatoDaFase(nome),data:"",horario:"",fim:"",portoes:"",local:"",situacao:"Aguardando",obs:"",criterio:"",objetivas:{total:"",blocos:[]},escritas:[],acertos:"",nota:"",classificacao:"",duracao:0,turno:""}; }
 function fasesDoModelo(tipo){ return (MODELOS[tipo]||MODELOS.outro).fases.map(f=>faseVazia(f.nome,f.carater,f.formato)); }
 
 // ---------- Arquivos (edital e boleto) guardados no navegador ----------
@@ -1077,6 +1079,7 @@ function abrirVer(id){
       ${tur?`<div class="note"><b>${esc(rotuloTurno(f)||"Horário")}:</b> ${esc(horasTxt(f)||"horário a definir")}</div>`:""}
       ${textoTurno(f)?`<div class="note">${esc(textoTurno(f))}</div>`:""}
       ${comp?`<div class="note"><b>Prova:</b> ${esc(comp)}</div>`:""}${blocosTxt?`<div class="note pre">${esc(blocosTxt)}</div>`:""}
+      ${htmlCriterio(f)}
       ${res?`<div class="note"><b>Resultado:</b> ${esc(res)}</div>`:""}
       ${f.obs?`<div class="note pre">${esc(f.obs)}</div>`:""}
       <div class="note">${esc(CARATER[f.carater]||"")}</div>`;
@@ -1185,6 +1188,15 @@ function htmlLocal(f,i,b){
   return `<label>Local de prova<input class="f-local" data-f="local" value="${esc(f.local)}" placeholder="Escola, endereço, bloco e sala"></label>`;
 }
 
+// Critério para passar na fase (lido do edital): uma regra por linha, "Rótulo: texto (item X)"
+function htmlCriterio(f){
+  const l=String(f.criterio||"").split("\n").map(t=>t.trim()).filter(Boolean);
+  if(!l.length) return "";
+  return `<div class="note crit">${l.map(t=>{
+    const m=t.match(/^([^:]{3,25}):\s*(.*?)\s*(\(item [\d.]+\))?$/);
+    return m?`<div><b>${esc(m[1])}:</b> ${esc(m[2])}${m[3]?` <span class="crit-item">${esc(m[3])}</span>`:""}</div>`:`<div>${esc(t)}</div>`;
+  }).join("")}</div>`;
+}
 function resumoComposicao(f){
   const p=[];
   if(temObjetiva(f) && f.objetivas && f.objetivas.total) p.push(`${f.objetivas.total} questões objetivas`+(f.objetivas.blocos&&f.objetivas.blocos.length?` em ${f.objetivas.blocos.length} blocos`:""));
@@ -1299,6 +1311,7 @@ function htmlEspecifico(f,i,emGrupo,comHorario){
       </div>
       ${f.formato!=="nenhum"?`<div class="sec sec-comp"><div class="sec-tit">Composição da prova <span class="note">${esc(comp)}</span></div>${htmlComposicao(f)}</div>`:""}
       <div class="sec sec-res"><div class="sec-tit">Resultado</div>${htmlResultado(f)}</div>
+      <label class="obs-fase">Para passar (critério do edital)<textarea class="f-criterio" data-f="criterio" rows="2" placeholder="Nota mínima, mínimo por bloco, limite de classificados…">${esc(f.criterio||"")}</textarea></label>
       <label class="obs-fase">Observações da fase<textarea class="f-obs" data-f="obs" rows="2" placeholder="Prazos, regras, o que levar…">${esc(f.obs||"")}</textarea></label>`;
 }
 function renderFases(){
@@ -1555,6 +1568,11 @@ async function aplicarComplementar(f, st, btn){
       const alvo=fasesForm.find(x=>x.nome===mf.nome); if(!alvo) return;
       const idx=fasesForm.indexOf(alvo), d=(r.fasesDatas||[])[i]||{}, c=(r.composicao||[])[i]||{};
       const mudar=(campo,novo,classe,fmt,rotulo)=>{ if(novo && novo!==alvo[campo]){ alteracoes.push(`${alvo.nome}: ${rotulo} ${fmt(alvo[campo])} → ${fmt(novo)}`); alvo[campo]=novo; destaques.push([idx,classe]); return true; } return false; };
+      const crit=(r.criterios||[])[i]||"", nums=t=>String(t||"").replace(/\(item [\d.]+\)/g,"").match(/\d+(?:[.,]\d+)?/g)||[];
+      if(crit && (!alvo.criterio || nums(crit).join()!==nums(alvo.criterio).join() && /retifica|leia-se|altera/i.test(texto))){
+        if(alvo.criterio) alteracoes.push(`${alvo.nome}: critério para passar alterado → ${crit.split("\n")[0]}`);
+        alvo.criterio=crit; destaques.push([idx,"f-criterio"]);
+      }
       const mudouData=mudar("data",d.data,"f-data",fmtD,"data");
       mudar("horario",d.horario,"f-horario",fmtT,"início");
       const du=(r.duracoes||[])[i]||{};
@@ -1621,13 +1639,18 @@ async function consertarCadastros(){
       const n=x.nome.replace(CORTE_NOME,"").trim();
       if(n.length>6 && n!==x.nome){ x.nome=n; x.atualizado=new Date().toISOString(); mudou=true; }
     }
-    if((!x.logo || (x.vagasLidas||0)<2) && x.edital_arquivo){
+    if((!x.logo || (x.vagasLidas||0)<2 || !x.criteriosLidos) && x.edital_arquivo){
       try{
         const blob=await arq("ler",`${x.id}:edital`).catch(()=>null) || await baixarDaNuvem(`${x.id}:edital`);
         if(!blob) continue;
         if(!x.logo){ const u=await extrairLogo(blob); if(u){ x.logo=u; x.atualizado=new Date().toISOString(); mudou=true; } }
         // vagas do cargo, para concursos cadastrados antes desta função
         // (versão 2 da leitura: corrige o TJMG, em que o rodapé da página era lido como linha do quadro)
+        if(!x.criteriosLidos && (x.fases||[]).length){
+          const r=interpretarEdital(await textoDoPdf(blob,120), x.tipo||undefined);
+          (MODELOS[r.tipo]||MODELOS.outro).fases.forEach((mf,i)=>{ const f=x.fases.find(f=>f.nome===mf.nome), c=(r.criterios||[])[i]; if(f && c && !f.criterio) f.criterio=c; });
+          x.criteriosLidos=1; x.atualizado=new Date().toISOString(); mudou=true;
+        }
         if((x.vagasLidas||0)<2){ const v=vagasDoEdital(await textoDoPdf(blob,25), x.cargo); if(v) x.vagas=v; x.vagasLidas=2; x.atualizado=new Date().toISOString(); mudou=true; }
       }catch(e){}
     }
@@ -1894,7 +1917,7 @@ $("arqEdital").onchange=async e=>{
       fasesForm=atuais;
       if(r.tipo!==tipoAtual) Object.assign(r, interpretarEdital(texto, tipoAtual));
     }
-    const destaques=[]; let compostas=0, novasDatas=0, regras=0, portoesCalc=0;
+    const destaques=[]; let compostas=0, novasDatas=0, regras=0, portoesCalc=0, criteriosLidos=0;
     MODELOS[r.tipo].fases.forEach((mf,i)=>{
       const alvo=fasesForm.find(f=>f.nome===mf.nome); if(!alvo) return;
       const idx=fasesForm.indexOf(alvo), d=(r.fasesDatas||[])[i]||{}, nota=(r.notas||[])[i]||"";
@@ -1912,6 +1935,8 @@ $("arqEdital").onchange=async e=>{
         if(c.escritas && c.escritas.length && !(alvo.escritas&&alvo.escritas.length)){ alvo.escritas=c.escritas; compostas++; destaques.push([idx,"sec-comp"]); }
       }
       if(!alvo.data && nota && !alvo.obs){ alvo.obs=nota; destaques.push([idx,"f-obs"]); regras++; }
+      const crit=(r.criterios||[])[i]||"";
+      if(crit && !alvo.criterio){ alvo.criterio=crit; destaques.push([idx,"f-criterio"]); criteriosLidos++; }
     });
     // portões: horário informado no edital para a 1ª prova; nas demais, a regra geral ("X minutos antes do início")
     const primeira=fasesForm.find(x=>x.data);
@@ -1931,6 +1956,7 @@ $("arqEdital").onchange=async e=>{
     if(compostas) preenchidos.push("composição das provas");
     if(primeira && r.portoes || portoesCalc) preenchidos.push("horário dos portões");
     if(regras) preenchidos.push(`regras de ${regras} fase(s) ainda sem data, nas observações`);
+    if(criteriosLidos) preenchidos.push(`critério para passar de ${criteriosLidos} fase(s)`);
     st.textContent = preenchidos.length
       ? `Preenchi: ${preenchidos.join(", ")}. O que veio do edital está destacado em amarelo; confira antes de salvar.`
       : "Não consegui identificar os dados nesse edital. Preencha manualmente.";
@@ -1947,7 +1973,7 @@ iniciarLogin();
 setInterval(render, 60*60*1000); // atualiza a contagem se o app ficar aberto
 
 // Atualização do app: sempre confere se há versão nova (sem usar o cache do navegador) e recarrega sozinho
-const APP_VERSAO = 132;
+const APP_VERSAO=133;
 $("versaoApp").textContent="versão "+APP_VERSAO;
 if("serviceWorker" in navigator && location.protocol.startsWith("http")){
   navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(reg=>{
