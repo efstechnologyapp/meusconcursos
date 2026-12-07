@@ -3,7 +3,7 @@
 // campos de resultado. No cartão da tela inicial, a fase que aguarda resultado ganha selos: o resultado, a
 // comparação com a nota mínima do edital, o corte de classificação (quando dá para saber) e o próximo passo.
 
-const FONTES_RES = { preliminar: "Gabarito preliminar (prévia)", definitivo: "Gabarito definitivo", oficial: "Resultado oficial" };
+const FONTES_RES = { ia: "Correção pela IA (Gemini)", preliminar: "Gabarito preliminar (prévia)", definitivo: "Gabarito definitivo", oficial: "Resultado oficial" };
 const fmtNum = v => String(v).replace(".", ",");
 
 // aproveitamento (%) da fase, quando há acertos e total de questões; senão, nota sobre a escala do critério
@@ -42,9 +42,9 @@ function selosResultado(x, o) {
   const f = o.f, n = o.i + 1;
   const txt = textoResultado(f);
   if (!txt) return `<span class="chip">Fase ${n}: informe o resultado</span>`;
-  const pct = aproveitamento(f), min = minimoPct(f), prev = f.fonte === "preliminar";
+  const pct = aproveitamento(f), min = minimoPct(f), prev = f.fonte === "preliminar", ia = f.fonte === "ia";
   const temAc = f.acertos !== "" && f.acertos != null;
-  let h = `<span class="chip res">${n}ª fase: ${esc(temAc ? `${f.acertos} acertos${pct !== null ? ` (${fmtNum(pct)}%)` : ""}` : `nota ${f.nota}`)}${prev ? " · prévia" : ""}</span>`;
+  let h = `<span class="chip res">${n}ª fase: ${esc(temAc ? `${f.acertos} acertos${pct !== null ? ` (${fmtNum(pct)}%)` : ""}` : `nota ${f.nota}`)}${prev ? " · prévia" : ia ? " · Gemini" : ""}</span>`;
   if (min !== null && pct !== null) {
     if (pct >= min) h += `<span class="chip ok">✓ atinge a nota mínima (${fmtNum(min)}%)</span>`;
     else {
@@ -55,7 +55,9 @@ function selosResultado(x, o) {
   }
   const pos = parseInt(String(f.classificacao || ""), 10), corte = corteDaFase(x, f);
   if (pos && corte) h += pos <= corte ? `<span class="chip ok">✓ dentro do corte (até ${corte}º)</span>` : `<span class="chip warn">fora do corte (até ${corte}º)</span>`;
-  const prox = prev ? "aguardando gabarito definitivo"
+  const conf = ia && f.ia ? (f.ia.conferir || []).length : 0;
+  if (conf) h += `<span class="chip warn">${conf} ${conf > 1 ? "questões" : "questão"} para conferir</span>`;
+  const prox = ia ? "aguardando gabarito preliminar" : prev ? "aguardando gabarito definitivo"
     : f.classificacao ? `classificação: ${f.classificacao}`
     : f.fonte === "oficial" ? "aguardando classificação" : "aguardando classificação e nota de corte";
   h += `<span class="chip">${esc(prox)}</span>`;
@@ -65,9 +67,9 @@ function selosResultado(x, o) {
 // linha "Resultado" e botão de cada fase, nos detalhes do concurso
 function htmlResultadoFase(f, i) {
   const t = textoResultado(f);
-  const fonte = f.fonte === "preliminar" ? " · prévia pelo gabarito preliminar" : f.fonte === "definitivo" ? " · pelo gabarito definitivo" : "";
+  const fonte = f.fonte === "ia" ? " · estimativa do Gemini" : f.fonte === "preliminar" ? " · prévia pelo gabarito preliminar" : f.fonte === "definitivo" ? " · pelo gabarito definitivo" : "";
   return `${t ? `<div class="note"><b>Resultado:</b> ${esc(t)}${f.classificacao ? ` · classificação ${esc(f.classificacao)}` : ""}<i>${esc(fonte)}</i></div>` : ""}
-    <div><button type="button" class="fase-res-bt" data-resfase="${i}">📝 ${t ? "Atualizar" : "Informar"} resultado desta fase ›</button></div>`;
+    <div class="res-bts">${f.fonte === "ia" && f.ia ? `<button type="button" class="fase-res-bt" data-iaver="${i}">📄 Ver correção da IA</button>` : ""}<button type="button" class="fase-res-bt" data-resfase="${i}">📝 ${t ? "Atualizar" : "Informar"} resultado desta fase ›</button></div>`;
 }
 
 // ---------- janela de resultado da fase ----------
@@ -82,9 +84,10 @@ function abrirResultadoFase(id, i) {
     <div class="dlg-head"><div style="flex:1;min-width:0"><h2>${esc(f.nome || "Fase " + (i + 1))}</h2><p class="sub">${esc(x.nome)}${f.data ? " · prova em " + esc(fmtCurta(f.data)) : ""}</p></div><button type="button" class="close" data-close aria-label="Fechar">×</button></div>
     ${crit}
     <div class="res-dois">
-      <label>Situação<select id="rsSit">${SITUACOES.map(s => `<option${s === (f.situacao || "Aguardando") ? " selected" : ""}>${s}</option>`).join("")}</select></label>
-      <label>Fonte do resultado<select id="rsFonte">${Object.entries(FONTES_RES).map(([k, v]) => `<option value="${k}"${k === (f.fonte || "preliminar") ? " selected" : ""}>${v}</option>`).join("")}</select></label>
+      <label>Situação<select id="rsSit">${SITUACOES.map(s => `<option value="${s}"${s === (f.situacao || "Aguardando") ? " selected" : ""}>${s === "Aguardando" && f.data && diasAte(f.data) < 0 ? "Prova feita, aguardando resultado" : s}</option>`).join("")}</select></label>
+      <label>Fonte do resultado<select id="rsFonte">${Object.entries(FONTES_RES).map(([k, v]) => `<option value="${k}"${k === (f.fonte || (temObjetiva(f) && !textoResultado(f) ? "ia" : "preliminar")) ? " selected" : ""}>${v}</option>`).join("")}</select></label>
     </div>
+    <div id="rsIA"></div>
     <div class="res-dois">
       ${temObjetiva(f) ? `<label>Acertos${tot ? ` (de ${esc(tot)})` : ""}<input id="rsAc" type="number" min="0" inputmode="numeric" value="${esc(f.acertos ?? "")}"></label>` : ""}
       <label>Nota<input id="rsNota" inputmode="decimal" value="${esc(f.nota ?? "")}"></label>
@@ -97,6 +100,7 @@ function abrirResultadoFase(id, i) {
       <span class="note" id="rsStatus">${f.resultado_arquivo ? "Juntado: " + esc(f.resultado_arquivo.nome) : "O app procura seu nº de inscrição e preenche nota e classificação."}</span>
     </div>
     <label>Observações<textarea id="rsObs" rows="2" placeholder="ex.: recursos nas questões 43 e 79">${esc(f.obs || "")}</textarea></label>
+    <p class="note" id="rsAvisoIA" hidden style="font-size:12px">Em amarelo: preenchido pela correção da IA. Confira e toque em Salvar.</p>
     <div class="actions"><button type="button" class="primary" id="rsSalvar">Salvar</button></div>`;
   const atualizaPct = () => {
     const g = { ...f, acertos: $("rsAc") ? $("rsAc").value : "", nota: $("rsNota").value };
@@ -104,6 +108,8 @@ function abrirResultadoFase(id, i) {
     $("rsPct").innerHTML = p === null ? "" : `Aproveitamento: <b>${fmtNum(p)}%</b>` + (m === null ? "" : p >= m ? ` · atinge a nota mínima (${fmtNum(m)}%)` : ` · abaixo da nota mínima (${fmtNum(m)}%)`);
   };
   ["rsAc", "rsNota"].forEach(k => { if ($(k)) $(k).oninput = atualizaPct; });
+  resAtual.ia = f.ia || null; resAtual.x = x; resAtual.f = f; resAtual.docs = [];
+  $("rsFonte").onchange = desenharBlocoIA; desenharBlocoIA();
   atualizaPct();
   $("rsAnexar").onclick = () => $("rsArq").click();
   $("rsArq").onchange = () => lerResultadoDaFase(x, f);
@@ -138,6 +144,7 @@ function salvarResultadoFase() {
   if ($("rsAc")) f.acertos = $("rsAc").value === "" ? "" : +$("rsAc").value;
   f.nota = $("rsNota").value.trim(); f.classificacao = $("rsClass").value.trim(); f.obs = $("rsObs").value;
   if (linha) f.resultado_linha = linha;
+  if (f.fonte === "ia" && resAtual.ia) f.ia = resAtual.ia;
   if (arquivo) { arq("gravar", `${id}:res:${f.uid}`, arquivo).catch(() => {}); f.resultado_arquivo = { nome: arquivo.name }; }
   x.atualizado = new Date().toISOString();
   salvar(); render();
@@ -146,6 +153,121 @@ function salvarResultadoFase() {
   toast("Resultado da fase salvo.");
 }
 document.addEventListener("click", e => {
+  const v = e.target.closest("[data-iaver]");
+  if (v && v.closest("#verConteudo")) { const x = itens.find(z => z.id === $("verConteudo").dataset.id), f = x && x.fases[+v.dataset.iaver]; if (f && f.ia) verCorrecaoIA(x, f, f.ia, false); return; }
   const b = e.target.closest("[data-resfase]");
   if (b && b.closest("#verConteudo")) abrirResultadoFase($("verConteudo").dataset.id, +b.dataset.resfase);
 });
+
+// ---------- correção pela IA (Gemini) ----------
+// Fotos ou PDF do caderno e da folha de respostas. O Gemini resolve cada questão (lei e jurisprudência do STF/STJ),
+// lê as marcações do candidato e o app compara e calcula a nota. Fotos vão em lotes de 5 (com 1 de sobreposição, para
+// questões que começam numa página e terminam na outra); PDF vai inteiro, pedindo 25 questões por vez.
+function desenharBlocoIA() {
+  const box = $("rsIA"); if (!box || !resAtual) return;
+  if ($("rsFonte").value !== "ia") { box.innerHTML = ""; return; }
+  const ia = resAtual.ia, n = resAtual.docs.length;
+  if (ia && !resAtual.refazer) {
+    const conf = (ia.conferir || []).length, m = minimoPct(resAtual.f), pct = ia.total ? Math.round(ia.acertos / ia.total * 1000) / 10 : null;
+    box.innerHTML = `<div class="ia-ok"><div><b>✓ Corrigido pelo Gemini</b> <span class="note">· ${esc(new Date(ia.quando).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }))} · ${ia.acertos} de ${ia.total}</span></div>
+      <div>${m !== null && pct !== null ? (pct >= m ? `<span class="chip ok">✓ atinge a nota mínima (${fmtNum(m)}%)</span>` : `<span class="chip warn">abaixo da nota mínima (${fmtNum(m)}%)</span>`) : ""}${conf ? ` <span class="chip warn">${conf} para conferir</span>` : ""}</div>
+      <div class="ia-linha"><button type="button" class="mini-bt" id="rsIAver">📄 Ver correção</button><button type="button" class="mini-bt" id="rsIArefazer">↻ Corrigir de novo</button></div></div>`;
+    $("rsIAver").onclick = () => verCorrecaoIA(resAtual.x, resAtual.f, resAtual.ia, true);
+    $("rsIArefazer").onclick = () => { resAtual.refazer = true; desenharBlocoIA(); };
+    return;
+  }
+  box.innerHTML = `<div class="ia-linha"><button type="button" class="mini-bt" id="rsDocsBt">📎 Caderno e folha de respostas${n ? ` <span class="cont">${n}</span>` : ""}</button><input type="file" id="rsDocs" accept="image/*,application/pdf" multiple hidden>
+      <button type="button" class="mini-ia" id="rsIAcorrigir"${n ? "" : " disabled"}>✨ Corrigir com o Gemini</button></div>
+    <p class="note" id="rsIAst" style="margin:4px 0 0;font-size:12px">Fotos ou PDF · a correção leva de 2 a 5 minutos.</p>`;
+  $("rsDocsBt").onclick = () => $("rsDocs").click();
+  $("rsDocs").onchange = () => { resAtual.docs.push(...$("rsDocs").files); desenharBlocoIA(); };
+  $("rsIAcorrigir").onclick = corrigirComIA;
+}
+async function corrigirComIA() {
+  const { x, f, docs } = resAtual, st = () => $("rsIAst");
+  if (typeof iaLigada === "function" && !iaLigada()) { st().textContent = "A IA não está disponível: confira sua chave do Gemini no seu perfil."; return; }
+  $("rsIAcorrigir").disabled = true; $("rsDocsBt").disabled = true;
+  const total = +(f.objetivas && f.objetivas.total) || 0;
+  const instr = `Você é professor especialista em concursos para ${x.cargo || "carreiras jurídicas"}${x.banca ? ` (banca ${x.banca})` : ""}. Os arquivos são páginas do CADERNO DE QUESTÕES de uma prova objetiva de múltipla escolha e/ou a FOLHA DE RESPOSTAS (ou o caderno) com as marcações do candidato.
+TAREFA 1: para cada questão cujo enunciado e alternativas aparecem COMPLETOS nestes arquivos{FAIXA}, resolva-a você mesmo, sem olhar a marcação do candidato, com base na lei e na jurisprudência mais recente do STF e do STJ. Informe a letra correta, a matéria, a confiança ("alta", "media" ou "baixa": baixa quando depender de fatos muito recentes, lei muito nova ou houver duas alternativas defensáveis) e um fundamento curto (até 160 caracteres, citando artigo, súmula ou tema quando houver).
+TAREFA 2: se houver marcações do candidato (folha de respostas ou caderno rabiscado), leia a letra marcada em cada questão. Marcação dupla, rasura ou ilegível: "?".
+Responda só em JSON: {"questoes":[{"n":número,"materia":string,"gabarito":"A"|"B"|"C"|"D"|"E","confianca":"alta"|"media"|"baixa","fundamento":string}],"marcacoes":{"<número>":"A".."E" ou "?"}}`;
+  const questoes = {}, marc = {};
+  const juntar = r => {
+    for (const q of (r && r.questoes) || []) { const n = parseInt(q.n, 10), g = String(q.gabarito || "").trim().toUpperCase().charAt(0); if (!n || !"ABCDE".includes(g) || !g) continue;
+      const peso = { alta: 3, media: 2, baixa: 1 }[q.confianca] || 1; if (!questoes[n] || peso > questoes[n].peso) questoes[n] = { n, g, m: String(q.materia || "").slice(0, 40), c: q.confianca || "media", fu: String(q.fundamento || "").slice(0, 200), peso }; }
+    for (const [k, v] of Object.entries((r && r.marcacoes) || {})) { const n = parseInt(k, 10), L = String(v || "").trim().toUpperCase().charAt(0); if (n && ("ABCDE?".includes(L)) && L && (!marc[n] || marc[n] === "?")) marc[n] = L; }
+  };
+  try {
+    const pdfs = docs.filter(d => /pdf/i.test(d.type) || /\.pdf$/i.test(d.name)), fotos = docs.filter(d => !pdfs.includes(d));
+    const partesFotos = await Promise.all(fotos.map(fotoParaParte)), partesPdf = await Promise.all(pdfs.map(fotoParaParte));
+    const lotes = [];
+    if (partesPdf.length) { const faixas = total ? Math.ceil(total / 25) : 4; for (let k = 0; k < faixas; k++) lotes.push({ partes: partesPdf, faixa: ` (APENAS as questões ${k * 25 + 1} a ${(k + 1) * 25})` }); }
+    for (let k = 0; k < partesFotos.length; k += 4) lotes.push({ partes: partesFotos.slice(Math.max(0, k - 1), k + 4), faixa: "" });
+    for (let k = 0; k < lotes.length; k++) {
+      st().textContent = `Corrigindo… parte ${k + 1} de ${lotes.length}`;
+      try { juntar(await gemini(instr.replace("{FAIXA}", lotes[k].faixa), { partes: lotes[k].partes, ms: 300000, temperatura: 0 })); }
+      catch (e) { try { juntar(await gemini(instr.replace("{FAIXA}", lotes[k].faixa), { partes: lotes[k].partes, ms: 300000, temperatura: 0 })); } catch (e2) { console.warn("lote IA", k, e2); } }
+    }
+    const nums = Object.keys(questoes).map(Number).sort((a, b) => a - b);
+    if (!nums.length) throw new Error("não encontrei questões nos arquivos");
+    const lista = nums.map(n => ({ n, s: marc[n] || "", g: questoes[n].g, m: questoes[n].m, c: questoes[n].c, fu: questoes[n].fu }));
+    resAtual.ia = calcularIA({ quando: new Date().toISOString(), questoes: lista, total: total || nums.length });
+    resAtual.refazer = false;
+    verCorrecaoIA(x, f, resAtual.ia, true);
+  } catch (e) {
+    st().textContent = "A correção não terminou: " + e.message + ". Tente de novo (fotos nítidas, com as páginas inteiras).";
+    $("rsIAcorrigir").disabled = false; $("rsDocsBt").disabled = false;
+  }
+}
+// acertos, matérias e questões para conferir (marcação em dúvida ou confiança baixa)
+function calcularIA(ia) {
+  ia.acertos = ia.questoes.filter(q => q.s && q.s === q.g).length;
+  const pm = {}; ia.questoes.forEach(q => { const k = q.m || "Outras"; pm[k] = pm[k] || [0, 0]; pm[k][1]++; if (q.s === q.g) pm[k][0]++; });
+  ia.materias = Object.entries(pm).map(([m, [a, n]]) => ({ m, a, n }));
+  if (!ia.duvidaMarc) ia.duvidaMarc = ia.questoes.filter(q => !q.s || q.s === "?").map(q => q.n);   // a lista fica fixa enquanto a pessoa responde
+  ia.conferir = ia.questoes.filter(q => q.c === "baixa").map(q => q.n);
+  return ia;
+}
+function verCorrecaoIA(x, f, ia, podeUsar) {
+  const tot = ia.total, pct = tot ? Math.round(ia.acertos / tot * 1000) / 10 : 0, m = minimoPct(f);
+  const margem = m !== null ? Math.round((pct - m) / 100 * tot) : null;
+  const erradas = ia.questoes.filter(q => q.s && q.s !== "?" && q.s !== q.g);
+  const qHTML = q => `<details class="ia-q"><summary><b>${q.n}</b> Sua ${esc(q.s || "—")} · Gemini ${esc(q.g)} ${q.s === q.g ? `<span class="v">✓</span>` : `<span class="x">✗</span>`}${q.c === "baixa" ? ` <span class="note">· confiança baixa</span>` : ""}</summary><p class="note">${esc(q.m ? q.m + ". " : "")}${esc(q.fu || "")}</p></details>`;
+  $("iaConteudo").innerHTML = `
+    <div class="dlg-head"><div style="flex:1;min-width:0"><h2>Correção pelo Gemini</h2><p class="sub">${esc(f.nome || "")} · ${esc(x.nome)}</p></div><button type="button" class="close" data-close aria-label="Fechar">×</button></div>
+    <div class="ia-resumo"><div class="ia-big">${ia.acertos} <span>de ${tot} (${fmtNum(pct)}%)</span></div>
+      <div>${m !== null ? (pct >= m ? `<span class="chip ok">✓ atinge a nota mínima (${fmtNum(m)}%)</span>` : `<span class="chip warn">abaixo da nota mínima (${fmtNum(m)}%)</span>`) : ""}${margem !== null && Math.abs(margem) <= 3 ? ` <span class="chip warn">${margem >= 0 ? `margem de ${margem} ponto${margem === 1 ? "" : "s"}` : `falta${-margem > 1 ? "m" : ""} ${-margem} ponto${-margem > 1 ? "s" : ""}`}</span>` : ""}</div>
+      <p class="note">Estimativa da IA. Vale conferir quando sair o gabarito preliminar da banca.</p></div>
+    ${ia.duvidaMarc.length ? `<div><h4>Marcações a confirmar</h4><p class="note">O Gemini não conseguiu ler com certeza. Informe a letra que você marcou:</p><div class="ia-marc">${ia.duvidaMarc.map(n => `<label><b>${n}</b><select data-iamarc="${n}"><option value="">—</option>${"ABCDE".split("").map(L => `<option${(ia.questoes.find(q => q.n === n) || {}).s === L ? " selected" : ""}>${L}</option>`).join("")}</select></label>`).join("")}</div></div>` : ""}
+    ${ia.conferir.length ? `<div><h4>Questões para conferir (confiança baixa)</h4>${ia.questoes.filter(q => ia.conferir.includes(q.n)).map(qHTML).join("")}</div>` : ""}
+    <div><h4>Por matéria</h4><table class="ia-tab">${ia.materias.map(r => `<tr><td>${esc(r.m)}</td><td>${r.a} / ${r.n}</td></tr>`).join("")}</table></div>
+    <div><h4>Suas respostas × Gemini <span class="note">(${erradas.length} diferentes)</span></h4>${erradas.map(qHTML).join("") || `<p class="note">Nenhuma diferença.</p>`}
+      <details class="ia-q"><summary class="note">Ver todas as ${ia.questoes.length} questões</summary>${ia.questoes.map(qHTML).join("")}</details></div>
+    <div class="actions">${podeUsar ? `<button type="button" id="iaFechar">Voltar</button><button type="button" class="primary" id="iaUsar">Usar este resultado</button>` : `<button type="button" data-close>Fechar</button>`}</div>`;
+  $("iaConteudo").querySelectorAll("[data-iamarc]").forEach(sel => sel.onchange = () => {
+    const q = ia.questoes.find(z => z.n === +sel.dataset.iamarc); if (q) q.s = sel.value || "?";
+    calcularIA(ia); verCorrecaoIA(x, f, ia, podeUsar);
+  });
+  if (podeUsar) {
+    $("iaFechar").onclick = () => { $("dlgIA").close(); desenharBlocoIA(); };
+    $("iaUsar").onclick = () => usarResultadoIA(ia);
+  }
+  if ($("dlgRes").open) { /* a janela da fase continua aberta por baixo */ }
+  if (!$("dlgIA").open) $("dlgIA").showModal();
+}
+function usarResultadoIA(ia) {
+  const f = resAtual.f;
+  $("dlgIA").close();
+  resAtual.ia = ia; resAtual.refazer = false;
+  const esc100 = String(f.criterio || "").match(/de (\d+) pontos/), tot = ia.total;
+  const nota = esc100 && tot ? Math.round(ia.acertos * (+esc100[1]) / tot * 100) / 100 : ia.acertos;
+  $("rsFonte").value = "ia";
+  if ($("rsAc")) $("rsAc").value = ia.acertos;
+  $("rsNota").value = String(nota).replace(".", ",");
+  if (ia.conferir.length && !$("rsObs").value) $("rsObs").value = `Conferir com o gabarito da banca: ${ia.conferir.length > 1 ? "questões" : "questão"} ${ia.conferir.join(", ").replace(/, (\d+)$/, " e $1")}.`;
+  ["rsSit", "rsFonte", "rsAc", "rsNota", "rsObs"].forEach(k => $(k) && $(k).classList.add("auto"));
+  $("rsAc") && $("rsAc").oninput && $("rsAc").oninput();
+  desenharBlocoIA();
+  const aviso = $("rsAvisoIA"); if (aviso) aviso.hidden = false;
+}
