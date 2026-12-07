@@ -204,7 +204,7 @@ Responda só em JSON: {"questoes":[{"n":número,"materia":string,"gabarito":"A"|
   };
   try {
     const pdfs = docs.filter(d => /pdf/i.test(d.type) || /\.pdf$/i.test(d.name)), fotos = docs.filter(d => !pdfs.includes(d));
-    const partesFotos = await Promise.all(fotos.map(fotoParaParte)), partesPdf = await Promise.all(pdfs.map(fotoParaParte));
+    const partesFotos = await Promise.all(fotos.map(fotoLeve)), partesPdf = await Promise.all(pdfs.map(fotoParaParte));
     // lotes pequenos (cada chamada precisa terminar em cerca de 1 minuto no servidor): 3 fotos com 1 de sobreposição,
     // ou 10 questões por vez no PDF; 3 chamadas ao mesmo tempo; quem falhar tenta de novo no fim
     const lotes = [];
@@ -212,15 +212,19 @@ Responda só em JSON: {"questoes":[{"n":número,"materia":string,"gabarito":"A"|
     for (let k = 0; k < partesFotos.length; k += 2) lotes.push({ partes: partesFotos.slice(Math.max(0, k - 1), k + 2), faixa: "" });
     let feitos = 0, ultimoErro = "";
     const falhos = [];
+    const espera = ms => new Promise(r => setTimeout(r, ms));
     const rodar = async lote => {
-      try { juntar(await gemini(instr.replace("{FAIXA}", lote.faixa), { partes: lote.partes, ms: 150000, temperatura: 0 })); return true; }
-      catch (e) { ultimoErro = e.message || String(e); return false; }
+      for (let t = 0; t < 2; t++) {   // falha de conexão: espera um pouco e tenta outra vez
+        try { juntar(await gemini(instr.replace("{FAIXA}", lote.faixa), { partes: lote.partes, ms: 150000, temperatura: 0 })); return true; }
+        catch (e) { ultimoErro = /failed to fetch|networkerror|load failed/i.test(e.message || "") ? "falha de conexão com o servidor do app" : (e.message || String(e)); await espera(4000); }
+      }
+      return false;
     };
     const status = () => { st().textContent = `Corrigindo… parte ${feitos} de ${lotes.length}${falhos.length ? ` · ${falhos.length} para tentar de novo` : ""}`; };
     let prox = 0;
     const trabalhador = async () => { while (prox < lotes.length) { const l = lotes[prox++]; if (!(await rodar(l))) falhos.push(l); feitos++; status(); } };
     status();
-    await Promise.all([trabalhador(), trabalhador(), trabalhador()]);
+    await trabalhador();   // uma parte por vez: o servidor do app recusa várias chamadas pesadas ao mesmo tempo
     const restantes = [];
     for (let k = 0; k < falhos.length; k++) { st().textContent = `Tentando de novo… ${k + 1} de ${falhos.length}`; if (!(await rodar(falhos[k]))) restantes.push(falhos[k]); }
     if (restantes.length === lotes.length) throw new Error(ultimoErro || "a IA não respondeu");
@@ -352,4 +356,14 @@ function imprimirCorrecao(x, f, ia, gab) {
     <table style="border-collapse:collapse;width:100%" border="1" cellpadding="3"><tr><th>Nº</th><th>Matéria</th><th>Sua</th><th>Gemini</th>${gab ? "<th>Banca</th>" : ""}<th></th><th>Fundamento</th></tr>${linhas}</table>
     <p style="font-size:8pt">* confiança baixa. Documento de estudo gerado pelo app Meus Concursos; a correção da IA é uma estimativa.</p></div>`;
   setTimeout(() => window.print(), 80);
+}
+
+// fotos da prova: 1600 px no lado maior e JPEG 0,8 (legível para a IA e leve para o servidor do app)
+function fotoLeve(f) {
+  return new Promise((ok, falha) => {
+    const url = URL.createObjectURL(f), img = new Image();
+    img.onload = () => { const k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); ok({ inline_data: { mime_type: "image/jpeg", data: c.toDataURL("image/jpeg", 0.8).split(",")[1] } }); };
+    img.onerror = () => falha(new Error(`não consegui abrir "${f.name}"`)); img.src = url;
+  });
 }
