@@ -569,7 +569,7 @@ fieldset{border:none;padding:0;margin:0;display:contents}
 .pf-aviso{flex:1;font-size:12px;color:#c0392b}
 .card-bloco{display:flex;flex-direction:column}
 .note.blk b{color:var(--ink);font-weight:600}.note.blk div+div{margin-top:6px}
-.chip.trj-volta svg{transform:scaleX(-1)}
+.chip.trj-volta svg{transform:scaleX(-1)}.chip.trj-hoje{background:var(--accent);color:var(--accent-ink,#14213d);font-weight:700}
 .chip.res{background:var(--ink);color:var(--surface);font-weight:600}.chip.warn{background:#f6d7a7;color:#6b3d00}
 .fase-res-bt{display:inline-flex;align-items:center;gap:6px;margin-top:4px;padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
 .res-dois{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -1029,7 +1029,7 @@ function chipsTrajeto(x){
       if(parte<agora) continue;   // esse trecho já passou
       const n=diasAte(data), quando=n===0?"hoje":n===1?"amanhã":fmtCurta(data).slice(0,5);
       const rota=aviao?[tr[0]&&tr[0].de, tr.length&&tr[tr.length-1].para].filter(Boolean).join(" → "):[tp[lado].origem,tp[lado].destino].filter(Boolean).join(" → ");
-      return `<span class="chip trj trj-${lado}">${aviao?SVG_AVIAO:SVG_CARRO}${rot} ${quando}${hora?" "+hora:""}${rota?" · "+esc(rota):""}</span>`;
+      return `<span class="chip trj trj-${lado}${n===0?" trj-hoje":""}">${aviao?SVG_AVIAO:SVG_CARRO}${rot} ${quando}${hora?" "+hora:""}${rota?" · "+esc(rota):""}</span>`;
     }
   }
   return "";
@@ -2064,7 +2064,7 @@ iniciarLogin();
 setInterval(render, 60*60*1000); // atualiza a contagem se o app ficar aberto
 
 // Atualização do app: sempre confere se há versão nova (sem usar o cache do navegador) e recarrega sozinho
-const APP_VERSAO=141;
+const APP_VERSAO=142;
 $("versaoApp").textContent="versão "+APP_VERSAO;
 if("serviceWorker" in navigator && location.protocol.startsWith("http")){
   navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(reg=>{
