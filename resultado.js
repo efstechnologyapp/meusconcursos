@@ -180,9 +180,9 @@ function desenharBlocoIA() {
     $("rsIAgab").onclick = () => { $("rsFonte").value = "preliminar"; desenharBlocoIA(); $("rsGab").click(); };
     return;
   }
-  box.innerHTML = `<div class="ia-linha"><button type="button" class="mini-bt" id="rsDocsBt">📎 Caderno e folha de respostas${n ? ` <span class="cont">${n}</span>` : ""}</button><input type="file" id="rsDocs" accept="image/*,application/pdf" multiple hidden>
+  box.innerHTML = `<div class="ia-linha"><button type="button" class="mini-bt" id="rsDocsBt">📎 Caderno e rascunho do gabarito${n ? ` <span class="cont">${n}</span>` : ""}</button><input type="file" id="rsDocs" accept="image/*,application/pdf" multiple hidden>
       <button type="button" class="mini-ia" id="rsIAcorrigir"${n ? "" : " disabled"}>✨ Corrigir com o Gemini</button></div>
-    <p class="note" id="rsIAst" style="margin:4px 0 0;font-size:12px">Fotos ou PDF · a correção leva de 2 a 5 minutos.</p>`;
+    <p class="note" id="rsIAst" style="margin:4px 0 0;font-size:12px">Fotos ou PDF · a correção leva de 5 a 8 minutos.</p>`;
   $("rsDocsBt").onclick = () => $("rsDocs").click();
   $("rsDocs").onchange = () => { resAtual.docs.push(...$("rsDocs").files); desenharBlocoIA(); };
   $("rsIAcorrigir").onclick = corrigirComIA;
@@ -192,9 +192,9 @@ async function corrigirComIA() {
   if (typeof iaLigada === "function" && !iaLigada()) { st().textContent = "A IA não está disponível: confira sua chave do Gemini no seu perfil."; return; }
   $("rsIAcorrigir").disabled = true; $("rsDocsBt").disabled = true;
   const total = +(f.objetivas && f.objetivas.total) || 0;
-  const instr = `Você é professor especialista em concursos para ${x.cargo || "carreiras jurídicas"}${x.banca ? ` (banca ${x.banca})` : ""}. Os arquivos são páginas do CADERNO DE QUESTÕES de uma prova objetiva de múltipla escolha e/ou a FOLHA DE RESPOSTAS (ou o caderno) com as marcações do candidato.
+  const instr = `Você é professor especialista em concursos para ${x.cargo || "carreiras jurídicas"}${x.banca ? ` (banca ${x.banca})` : ""}. Os arquivos são páginas do CADERNO DE QUESTÕES de uma prova objetiva de múltipla escolha, com as marcações feitas à mão pelo candidato no próprio caderno, e/ou o RASCUNHO DO GABARITO (papel em que o candidato anotou as letras que passou para a folha de respostas).
 TAREFA 1: para cada questão cujo enunciado e alternativas aparecem COMPLETOS nestes arquivos{FAIXA}, resolva-a você mesmo, sem olhar a marcação do candidato, com base na lei e na jurisprudência mais recente do STF e do STJ. Informe a letra correta, a matéria, a confiança ("alta", "media" ou "baixa": baixa quando depender de fatos muito recentes, lei muito nova ou houver duas alternativas defensáveis) e um fundamento curto (até 120 caracteres, citando artigo, súmula ou tema quando houver).
-TAREFA 2: se houver marcações do candidato (folha de respostas ou caderno rabiscado), leia a letra marcada em cada questão. Marcação dupla, rasura ou ilegível: "?".
+TAREFA 2: leia a letra que o candidato escolheu em cada questão (marcação no caderno ou letra anotada no rascunho do gabarito; se os dois existirem, vale o rascunho do gabarito). Quando houver DUAS alternativas marcadas e uma delas estiver indicada com seta, círculo, "ok", visto ou outro destaque, essa indicada é a escolhida. Use "?" só quando não der para saber qual foi a escolhida (duas marcas sem indicação, rasura ou ilegível).
 Responda só em JSON: {"questoes":[{"n":número,"materia":string,"gabarito":"A"|"B"|"C"|"D"|"E","confianca":"alta"|"media"|"baixa","fundamento":string}],"marcacoes":{"<número>":"A".."E" ou "?"}}`;
   const questoes = {}, marc = {};
   const juntar = r => {
