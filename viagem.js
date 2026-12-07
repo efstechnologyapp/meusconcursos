@@ -600,6 +600,18 @@ function portoesDoCartao(txt) {
   }
   return out;
 }
+// portões lidos do cartão: cada prova vai para a fase do mesmo tipo (objetiva, discursiva…) do bloco, sem apagar o que já foi digitado
+function aplicarPortoes(x, indices, portoes) {
+  const bloco = (indices || []).map(i => x.fases[i]).filter(Boolean);
+  const sem = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  for (const p of portoes || []) {
+    const alvo = bloco.find(fz => sem(fz.nome).includes(p.tipo) || (p.tipo === "discursiva" && /escrita|subjetiva/.test(sem(fz.nome))) || (p.tipo === "escrita" && /discursiva/.test(sem(fz.nome))));
+    if (!alvo) continue;
+    if (!alvo.portoes) alvo.portoes = p.fecha;
+    if (!alvo.abertura && p.abre && alvo.portoes === p.fecha) alvo.abertura = p.abre;
+    if (!alvo.data && p.data) alvo.data = p.data;
+  }
+}
 async function lerDocumentoLocal(arquivo) {
   viagemAtual.arquivoNovo = arquivo; viagemAtual.removerArquivo = false;
   desenharViagem();
@@ -652,16 +664,7 @@ function salvarViagem(apagar) {
     const f = (x.fases || []).find(f => f.uid === uid);
     if (f) f.local = apagar ? "" : [v.local.nome, enderecoHosp(v.local), v.local.sala].filter(Boolean).join(" – ");
     // portões lidos do cartão: cada prova vai para a fase do mesmo tipo (objetiva, discursiva…) desse bloco, sem apagar o que já foi digitado
-    if (!apagar && (viagemAtual.portoes || []).length) {
-      const bloco = (viagemAtual.bloco && viagemAtual.bloco.fases || []).map(i => x.fases[i]).filter(Boolean);
-      const sem = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      for (const p of viagemAtual.portoes) {
-        const alvo = bloco.find(fz => sem(fz.nome).includes(p.tipo) || (p.tipo === "discursiva" && /escrita|subjetiva/.test(sem(fz.nome))) || (p.tipo === "escrita" && /discursiva/.test(sem(fz.nome))));
-        if (!alvo) continue;
-        if (!alvo.portoes) alvo.portoes = p.fecha;
-        if (!alvo.data && p.data) alvo.data = p.data;
-      }
-    }
+    if (!apagar && (viagemAtual.portoes || []).length) aplicarPortoes(x, (viagemAtual.bloco && viagemAtual.bloco.fases) || [], viagemAtual.portoes);
   }
   x.atualizado = new Date().toISOString();
   salvar(); render();

@@ -568,6 +568,8 @@ fieldset{border:none;padding:0;margin:0;display:contents}
 .pf-rodape{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:12px 20px;border-top:1px solid #dde2ec}
 .pf-aviso{flex:1;font-size:12px;color:#c0392b}
 .card-bloco{display:flex;flex-direction:column}
+.note.blk b{color:var(--ink);font-weight:600}.note.blk div+div{margin-top:6px}
+.pago-bt{background:var(--ok);color:#fff;border:0;border-radius:999px;padding:10px 18px;font:inherit;font-weight:600;cursor:pointer}
 .card-bloco>.card{border-bottom-left-radius:0;border-bottom-right-radius:0}
 .pl-cardbt{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;border:1px solid var(--line);border-top:0;border-radius:0 0 14px 14px;background:var(--bg)}
 .card-bloco>.card:hover+.pl-cardbt{border-color:inherit}
@@ -957,7 +959,9 @@ function andamento(x){
   // prova já feita mas ainda "Aguardando": falta o resultado (gabarito, notas…), então o concurso continua em andamento
   const aguardRes = fases.map((f,i)=>({f,i})).filter(o=>o.f.data && diasAte(o.f.data)<0 && o.f.situacao==="Aguardando").pop() || null;
   const ativo = !eliminado && (prox || semData.length>0 || !!aguardRes || !fases.length);
-  return {prox, proxSemData: semData[0]||null, aguardRes, eliminado, ativo, total:fases.length};
+  // resultado vem fase por fase: a primeira fase (na ordem do edital) já feita e ainda sem resultado
+  const pendRes = fases.map((f,i)=>({f,i})).find(o=>o.f.data && diasAte(o.f.data)<0 && o.f.situacao==="Aguardando") || null;
+  return {prox, proxSemData: semData[0]||null, aguardRes, pendRes, eliminado, ativo, total:fases.length};
 }
 
 // ---------- Lista ----------
@@ -990,21 +994,26 @@ function situacaoDoCartao(x,a){
 // último dia para pagar: o maior entre o vencimento do boleto e o prazo do edital (que pode ter sido prorrogado)
 function prazoPagamento(x){ return [x.boleto_venc,x.pag_fim].filter(v=>/^\d{4}-\d{2}-\d{2}$/.test(v||"")).sort().pop()||""; }
 function cardHTML(x){
-  const a=andamento(x), f=a.prox&&a.prox.f;
+  const a=andamento(x);
+  // enquanto uma fase anterior aguarda resultado, o cartão mostra essa fase (a seguinte só vale se houver aprovação)
+  const esperando = a.pendRes && (!a.prox || a.pendRes.i < a.prox.i) ? a.pendRes : null;
+  const depois = esperando && a.prox ? a.prox : null;
+  if(esperando) a.prox=null;
+  const f=a.prox&&a.prox.f;
   const d=f? parseData(f.data) : null;
-  let c = a.eliminado ? {t:"encerrado",c:"past"} : (!f && a.aguardRes) ? {t:"aguardando resultado",c:"past"} : (!a.ativo && x.fases&&x.fases.length) ? {t:"concluído",c:"past"} : contagem(f? diasAte(f.data) : null);
+  let c = a.eliminado ? {t:"encerrado",c:"past"} : esperando ? {t:`aguardando resultado da fase ${esperando.i+1}`,c:"past"} : (!f && a.aguardRes) ? {t:"aguardando resultado",c:"past"} : (!a.ativo && x.fases&&x.fases.length) ? {t:"concluído",c:"past"} : contagem(f? diasAte(f.data) : null);
   const vb = x.status===STATUS[1] && prazoPagamento(x) ? diasAte(prazoPagamento(x)) : null;
   const vi = x.status===STATUS[0] && x.insc_fim ? diasAte(x.insc_fim) : null;
   const chipBoleto = vb!==null ? `<span class="count ${vb<=2?"warn":""}">${vb<0?"prazo de pagamento encerrado":vb===0?"pague hoje":vb===1?"pague até amanhã":"pague em até "+vb+" dias"}</span>`
     : vi!==null ? `<span class="count ${vi<=2?"warn":""}">${vi<0?"inscrições encerradas":vi===0?"inscrições encerram hoje":vi===1?"inscrições encerram amanhã":"inscrições: faltam "+vi+" dias"}</span>` : "";
   const grupoProx = f ? (gruposDeFases(x.fases).find(g=>g.includes(a.prox.i))||[a.prox.i]) : [];
   const turProx = emTurnos(grupoProx,x.fases);
-  const faseTxt = f ? (turProx
+  const faseTxt = esperando ? `${esperando.f.nome} · prova feita em ${fmtCurta(esperando.f.data)}` : f ? (turProx
       ? grupoProx.map(k=>{ const z=x.fases[k], h=[rotuloTurno(z).toLowerCase(), z.horario&&z.horario+(z.fim?"–"+z.fim:"")].filter(Boolean).join(" "); return z.nome+(h?` (${h})`:""); }).join(" + ")
       : `${grupoProx.map(k=>x.fases[k].nome).join(" + ")}${f.horario?" · "+f.horario+(f.fim?"–"+f.fim:""):""}`) : (a.ativo && a.proxSemData ? `${a.proxSemData.f.nome} · data a definir${a.proxSemData.f.previsao?" (previsão: "+a.proxSemData.f.previsao+")":""}` : "");
   const sub=[x.cargo,x.banca].filter(Boolean).join(" · ");
   const tv=textoVagas(x.vagas);
-  const passo = (a.ativo && a.total>1) ? `<span class="chip">${(f?a.prox.i:a.proxSemData?a.proxSemData.i:0)+1}ª de ${a.total} fases</span>` : "";
+  const passo = (a.ativo && a.total>1) ? `<span class="chip">${(esperando?esperando.i:f?a.prox.i:a.proxSemData?a.proxSemData.i:0)+1}ª de ${a.total} fases</span>` : "";
   // transporte e hospedagem: só da viagem da próxima fase (com data marcada)
   let chipsViagem="";
   if(a.ativo && f){
@@ -1015,15 +1024,15 @@ function cardHTML(x){
     chipsViagem = `<span class="chip ${transpOk?"ok":"pend"}">${tp.tipo==="carro"?SVG_CARRO:SVG_AVIAO}${transpOk?(tp.tipo==="carro"?"Carro reservado":"Voo reservado"):(tp.tipo==="carro"?"Carro pendente":"Transporte pendente")}</span>`
       + `<span class="chip ${hospOk?"ok":"pend"}">${SVG_HOTEL}${hospOk?"Hospedagem reservada":"Hospedagem pendente"}</span>`;
   }
-  const stChip = a.ativo ? `<span class="chip">${esc(situacaoDoCartao(x,a))}</span>` : "";
+  const stChip = !a.ativo ? "" : esperando ? "" : `<span class="chip">${esc(situacaoDoCartao(x,a))}</span>`;
   // fases já concluídas com aprovação ficam registradas no cartão, antes da próxima fase
   const aprovadas=(x.fases||[]).filter(fz=>fz.situacao==="Aprovado").map(fz=>{
     const q = fz.acertos!=="" && fz.acertos!=null && fz.objetivas && fz.objetivas.total ? `${fz.acertos} de ${fz.objetivas.total} questões` : (fz.nota?`nota ${fz.nota}`:"");
     return `<p class="fase-ok">${esc([fz.nome,"Aprovado",q,fz.classificacao&&`classificação ${fz.classificacao}`].filter(Boolean).join(" · "))}</p>`;
   }).join("");
   return `<button class="card" type="button" data-id="${esc(x.id)}">
-    <div class="date">${x.logo?`<img class="logo" src="${x.logo}" alt="">`:`<span class="sigla">${esc(siglaDoOrgao(x.nome))}</span>`}${d?`<span class="m">${rotuloDatas(datasDaEtapa(x,a.prox.i))}</span>`:""}</div>
-    <div class="info"><h3>${esc(x.nome)}</h3>${sub?`<p>${esc(sub)}</p>`:""}${tv?`<p class="vagas-l"><b>${esc(tv.tot)}</b>${tv.det?" · "+esc(tv.det):""}</p>`:""}${aprovadas}${faseTxt?`<p class="fase-prox">${esc(faseTxt)}</p>`:""}</div>
+    <div class="date">${x.logo?`<img class="logo" src="${x.logo}" alt="">`:`<span class="sigla">${esc(siglaDoOrgao(x.nome))}</span>`}${d?`<span class="m">${rotuloDatas(datasDaEtapa(x,a.prox.i))}</span>`:esperando?`<span class="m">${rotuloDatas(datasDaEtapa(x,esperando.i))}</span>`:""}</div>
+    <div class="info"><h3>${esc(x.nome)}</h3>${sub?`<p>${esc(sub)}</p>`:""}${tv?`<p class="vagas-l"><b>${esc(tv.tot)}</b>${tv.det?" · "+esc(tv.det):""}</p>`:""}${aprovadas}${faseTxt?`<p class="fase-prox">${esc(faseTxt)}</p>`:""}${depois?`<p class="note">Depois, se aprovado: ${esc(depois.f.nome)} · ${esc(fmtCurta(depois.f.data))}</p>`:""}</div>
     <div class="right"><span class="count ${c.c}">${c.t}</span>${chipBoleto}${stChip}${chipsViagem}${passo}</div>
   </button>`;
 }
@@ -1059,7 +1068,7 @@ function abrirVer(id){
   const botoes=(f,g)=>`<span class="viagem-btns"><button type="button" class="ic-btn" data-imprimir="${g.join(",")}" data-rot="Imprimir" title="Imprimir / gerar PDF desta fase" aria-label="Imprimir esta fase">${SVG_IMPRESSORA}</button></span>`+(raizesViagem.has(f.uid)?htmlBotoesViagem(x,f.uid):"");
   const resumoV=f=>raizesViagem.has(f.uid)?htmlResumoViagem(x,f.uid):"";
   const blocosLocal=blocosDeLocal(x.fases||[]);
-  const horasTxt=f=>[f.horario&&(f.fim?`das ${f.horario} às ${f.fim}`:"às "+f.horario), f.portoes&&("portões fecham "+f.portoes)].filter(Boolean).join(" · ");
+  const horasTxt=f=>[f.horario&&(f.fim?`das ${f.horario} às ${f.fim}`:"às "+f.horario), f.portoes&&(f.abertura?`portões abrem às ${f.abertura} e fecham às ${f.portoes}`:"portões fecham "+f.portoes)].filter(Boolean).join(" · ");
   const comumTxt=(f,i,soData)=>{
     const quando=[f.data?fmtData(f.data):"data a definir", !soData&&horasTxt(f)].filter(Boolean).join(" · ");
     const b=blocosLocal[i];
@@ -1073,12 +1082,12 @@ function abrirVer(id){
   const especificoTxt=(f,i,tur,extra="")=>{
     const sit=f.situacao||"Aguardando", cls=sit==="Aprovado"?"ok":(sit==="Reprovado"||sit==="Não fiz")?"bad":"";
     const comp=resumoComposicao(f);
-    const blocosTxt = temObjetiva(f) && f.objetivas && f.objetivas.blocos && f.objetivas.blocos.length ? f.objetivas.blocos.map(bl=>`${bl.nome}: ${bl.qtd} questões${bl.disciplinas?" ("+bl.disciplinas+")":""}`).join("\n") : "";
+    const blocosTxt = temObjetiva(f) && f.objetivas && f.objetivas.blocos && f.objetivas.blocos.length ? f.objetivas.blocos.map(bl=>`<div><b>${esc(bl.nome)} · ${esc(bl.qtd)} questões${bl.disciplinas?":":""}</b>${bl.disciplinas?" "+esc(bl.disciplinas):""}</div>`).join("") : "";
     const res=[f.acertos!==""&&f.acertos!=null&&`${f.acertos} acertos`+(f.objetivas&&f.objetivas.total?` de ${f.objetivas.total}`:""), f.nota&&"nota "+f.nota, f.classificacao&&"classificação "+f.classificacao].filter(Boolean).join(" · ");
     return `<div class="tl-head"><b>${esc(f.nome||"Fase "+(i+1))}</b><span class="tl-dir"><span class="chip ${cls}">${esc(sit)}</span>${extra}</span></div>
       ${tur?`<div class="note"><b>${esc(rotuloTurno(f)||"Horário")}:</b> ${esc(horasTxt(f)||"horário a definir")}</div>`:""}
       ${textoTurno(f)?`<div class="note">${esc(textoTurno(f))}</div>`:""}
-      ${comp?`<div class="note"><b>Prova:</b> ${esc(comp)}</div>`:""}${blocosTxt?`<div class="note pre">${esc(blocosTxt)}</div>`:""}
+      ${comp?`<div class="note"><b>Prova:</b> ${esc(comp)}</div>`:""}${blocosTxt?`<div class="note blk">${blocosTxt}</div>`:""}
       ${htmlCriterio(f)}
       ${res?`<div class="note"><b>Resultado:</b> ${esc(res)}</div>`:""}
       ${f.obs?`<div class="note pre">${esc(f.obs)}</div>`:""}
@@ -1102,10 +1111,11 @@ function abrirVer(id){
     ${temVagas(x.vagas)||(x.vagas&&x.vagas.cr)?`<div class="vagas-box"><div class="vb-tot"><span class="vb-n">${esc(x.vagas.total||"CR")}</span><span>${x.vagas.total?(+x.vagas.total===1?"vaga":"vagas"):"cadastro de reserva"}${x.vagas.total&&x.vagas.cr?"<br>+ cadastro de reserva":""}</span></div>
       <div class="vb-cats">${VAGAS_CAMPOS.filter(([k])=>x.vagas[k]).map(([k,n])=>`<div class="vb-c"><span class="vb-v">${esc(x.vagas[k])}</span><span class="vb-r">${n==="Ampla"?"Ampla concorrência":n==="PcD"?"Pessoas com deficiência":n}</span></div>`).join("")}</div></div>`:""}
     <div class="block"><h4>Situação</h4><p class="pre">${esc(x.status)}</p>${STATUS.indexOf(x.status)<=1&&(x.insc_fim||x.pag_fim)?`<dl class="kv">${STATUS.indexOf(x.status)===0?linha("Inscrições até",x.insc_fim?fmtData(x.insc_fim):""):""}${linha("Pagamento até",x.pag_fim?fmtData(x.pag_fim)+(x.boleto_venc&&x.pag_fim>x.boleto_venc?" (prazo prorrogado; se o boleto vencido não for aceito, gere outro no site da banca)":""):"")}</dl>`:""}</div>
-    ${x.status===STATUS[1] && (x.boleto_linha||x.boleto_venc||x.boleto_arquivo) ? `<div class="block"><h4>Boleto</h4>
+    ${x.status===STATUS[1] ? `<div class="block"><h4>Boleto</h4>
       <dl class="kv">${linha("Vencimento",x.boleto_venc?fmtData(x.boleto_venc):"")}${linha("Valor",x.boleto_valor)}</dl>
       ${x.boleto_linha?`<div class="copiar"><div class="cod" id="verLinha">${esc(x.boleto_linha)}</div><button type="button" id="btnCopiarVer">Copiar</button></div>`:""}
-      ${x.boleto_arquivo?`<div class="anexo"><a id="verLnkBoleto" target="_blank" rel="noopener">${esc(x.boleto_arquivo.nome)}</a></div>`:""}</div>`:""}
+      ${x.boleto_arquivo?`<div class="anexo"><a id="verLnkBoleto" target="_blank" rel="noopener">${esc(x.boleto_arquivo.nome)}</a></div>`:""}
+      <div><button type="button" class="pago-bt" data-pago="${esc(x.id)}">✓ Já paguei a inscrição</button></div></div>`:""}
     ${x.edital_arquivo?`<div class="block"><h4>Edital juntado</h4><div class="anexo"><a id="verLnkEdital" target="_blank" rel="noopener">${esc(x.edital_arquivo.nome)}</a></div></div>`:""}
     ${(x.complementares||[]).length?`<div class="block"><h4>Editais complementares</h4><ul class="comp-lista">${x.complementares.map(c=>`<li><div class="anexo"><a data-comp="${esc(c.uid)}" target="_blank" rel="noopener">${esc(c.nome)}</a><span class="note">juntado em ${esc(fmtCurta(c.juntado))}</span></div>${c.alteracoes&&c.alteracoes.length?`<p class="note pre">${esc(c.alteracoes.join("\n"))}</p>`:`<p class="note">Sem alterações nas fases.</p>`}</li>`).join("")}</ul></div>`:""}
     ${x.cidade?`<div class="block"><h4>Cidade das provas</h4><p class="pre">${esc(x.cidade)}</p></div>`:""}
@@ -1116,6 +1126,10 @@ function abrirVer(id){
     ${x.edital && /^https?:\/\//.test(x.edital)?`<div class="block"><h4>Edital</h4><a href="${esc(x.edital)}" target="_blank" rel="noopener">${esc(x.edital)}</a></div>`:""}
     <div class="actions" id="verAcoes"><button type="button" class="danger" id="btnExcluir">Excluir</button><button type="button" class="primary" id="btnEditar">Editar</button></div>`;
   $("verConteudo").dataset.id=id;
+  document.querySelectorAll("#verConteudo [data-pago]").forEach(bt=>bt.onclick=()=>{
+    x.status=STATUS[2]; x.pago_em=new Date().toISOString().slice(0,10); x.atualizado=new Date().toISOString();
+    salvar(); render(); abrirVer(id); toast("Pagamento registrado. Agora: aguardando homologação da inscrição.");
+  });
   $("btnEditar").onclick=()=>{ $("dlgVer").close(); abrirForm(x); };
   if($("btnCopiarVer")) $("btnCopiarVer").onclick=()=>copiarCodigo(x.boleto_linha);
   pendentes={};
@@ -1633,29 +1647,51 @@ function entrarNoApp(sessao){
 // e pega a logo do edital de abertura já juntado
 const CORTE_NOME=/\s+(?:O|A|Presidente|Presid[êe]ncia|Vice|Desembargador[a]?|Corregedor[a]?|Corregedoria|Procurador[a]?|Procuradoria|Defensor[a]?|Secret[áa]rio|Secret[áa]ria|Secretaria|Diretor[a]?|Diretoria|Comiss[ãa]o|Gabinete|Escola|Coordenadoria|Departamento|Ger[êe]ncia|N[úu]cleo|Juiz[a]?|Excelent[íi]ssim[oa])(?![A-Za-zÀ-ú]).*$/i;
 async function consertarCadastros(){
-  let mudou=false;
-  for(const x of itens){
+  // cada concurso é gravado assim que termina (no celular, ler vários editais leva minutos e o app pode ser fechado no meio);
+  // depois de cada leitura o concurso é procurado de novo, porque a sincronização pode ter trocado o objeto nesse meio-tempo
+  const atual=id=>itens.find(i=>i.id===id);
+  const gravar=x=>{ x.atualizado=new Date().toISOString(); salvar(); render(); };
+  for(const id of itens.map(i=>i.id)){
+    let x=atual(id); if(!x) continue;
     if(/^(Tribunal|Minist[ée]rio|Pol[íi]cia|Defensoria|Procuradoria|Advocacia)\b/i.test(x.nome||"")){
       const n=x.nome.replace(CORTE_NOME,"").trim();
-      if(n.length>6 && n!==x.nome){ x.nome=n; x.atualizado=new Date().toISOString(); mudou=true; }
+      if(n.length>6 && n!==x.nome){ x.nome=n; gravar(x); }
     }
-    if((!x.logo || (x.vagasLidas||0)<2 || !x.criteriosLidos) && x.edital_arquivo){
+    if((!x.logo || (x.vagasLidas||0)<2 || (x.criteriosLidos||0)<2) && x.edital_arquivo){
       try{
-        const blob=await arq("ler",`${x.id}:edital`).catch(()=>null) || await baixarDaNuvem(`${x.id}:edital`);
-        if(!blob) continue;
-        if(!x.logo){ const u=await extrairLogo(blob); if(u){ x.logo=u; x.atualizado=new Date().toISOString(); mudou=true; } }
-        // vagas do cargo, para concursos cadastrados antes desta função
-        // (versão 2 da leitura: corrige o TJMG, em que o rodapé da página era lido como linha do quadro)
-        if(!x.criteriosLidos && (x.fases||[]).length){
-          const r=interpretarEdital(await textoDoPdf(blob,120), x.tipo||undefined);
-          (MODELOS[r.tipo]||MODELOS.outro).fases.forEach((mf,i)=>{ const f=x.fases.find(f=>f.nome===mf.nome), c=(r.criterios||[])[i]; if(f && c && !f.criterio) f.criterio=c; });
-          x.criteriosLidos=1; x.atualizado=new Date().toISOString(); mudou=true;
+        const blob=await arq("ler",`${id}:edital`).catch(()=>null) || await baixarDaNuvem(`${id}:edital`);
+        if(blob){
+          if(!(atual(id)||{}).logo){ const u=await extrairLogo(blob); x=atual(id); if(u && x){ x.logo=u; gravar(x); } }
+          x=atual(id);
+          if(x && (x.criteriosLidos||0)<2 && (x.fases||[]).length){
+            const r=interpretarEdital(await textoDoPdf(blob,120), x.tipo||undefined);
+            x=atual(id);
+            if(x){ (MODELOS[r.tipo]||MODELOS.outro).fases.forEach((mf,i)=>{ const f=x.fases.find(f=>f.nome===mf.nome), c=(r.criterios||[])[i]; if(f && c && !f.criterio) f.criterio=c; });
+              x.criteriosLidos=2; gravar(x); }
+          }
+          // vagas do cargo, para concursos cadastrados antes desta função
+          // (versão 2 da leitura: corrige o TJMG, em que o rodapé da página era lido como linha do quadro)
+          x=atual(id);
+          if(x && (x.vagasLidas||0)<2){ const v=vagasDoEdital(await textoDoPdf(blob,25), x.cargo); x=atual(id); if(x){ if(v) x.vagas=v; x.vagasLidas=2; gravar(x); } }
         }
-        if((x.vagasLidas||0)<2){ const v=vagasDoEdital(await textoDoPdf(blob,25), x.cargo); if(v) x.vagas=v; x.vagasLidas=2; x.atualizado=new Date().toISOString(); mudou=true; }
-      }catch(e){}
+      }catch(e){ console.warn("consertarCadastros", id, e); }
+    }
+    // portões (abertura e fechamento) dos cartões de local já juntados
+    x=atual(id);
+    if(x && !x.portoesLidos && typeof portoesDoCartao==="function"){
+      try{
+        for(const [uid,v] of Object.entries(x.viagens||{})){
+          if(!(v&&v.local&&v.local.arquivo)) continue;
+          const blob=await arq("ler",`${id}:local:${uid}`).catch(()=>null) || await baixarDaNuvem(`${id}:local:${uid}`).catch(()=>null);
+          if(!blob || !(/pdf/i.test(blob.type) || /\.pdf$/i.test(v.local.arquivo.nome||""))) continue;
+          const portoes=portoesDoCartao(await textoDoPdf(blob,10));
+          const y=atual(id), bl=y && blocosDeViagem(y).find(b=>b.uid===uid);
+          if(bl) aplicarPortoes(y, bl.fases, portoes);
+        }
+        x=atual(id); if(x){ x.portoesLidos=1; gravar(x); }
+      }catch(e){ console.warn("portões", id, e); }
     }
   }
-  if(mudou){ salvar(); render(); }
   // material de consulta das provas (IA lê só os trechos do edital sobre consulta), uma vez por concurso em andamento
   if(typeof lerConsultaDoEdital==="function") for(const x of itens) if(x.edital_arquivo && andamento(x).ativo && !(x.consulta&&x.consulta.v===1)) await lerConsultaDoEdital(x);
 }
@@ -1973,7 +2009,7 @@ iniciarLogin();
 setInterval(render, 60*60*1000); // atualiza a contagem se o app ficar aberto
 
 // Atualização do app: sempre confere se há versão nova (sem usar o cache do navegador) e recarrega sozinho
-const APP_VERSAO=133;
+const APP_VERSAO=134;
 $("versaoApp").textContent="versão "+APP_VERSAO;
 if("serviceWorker" in navigator && location.protocol.startsWith("http")){
   navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(reg=>{
