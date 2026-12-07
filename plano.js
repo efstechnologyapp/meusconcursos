@@ -535,6 +535,7 @@ function htmlSemPlano(D) {
 // botão embaixo do card de cada concurso em andamento: "Montar" → (montando…) → "Acessar plano de estudos"
 function botaoPlanoHTML(x) {
   const al = alvoPlano(x.id);
+  if (!al) { const an = andamento(x); if (!an.ativo || (an.aguardRes && !an.proxSemData)) return ""; }   // só esperando resultado: nada a estudar para este concurso por ora
   if (!al) return andamento(x).ativo ? `<div class="pl-cardbt"><span class="note">🗓️ Para montar o plano de estudos, cadastre a <b>data da prova</b> (abra o concurso › Editar).</span></div>` : "";
   if (planoUi.lendo[al.chave]) return `<div class="pl-cardbt"><button type="button" class="pl-bt montando" disabled><span class="pl-gira"></span>Montando o plano de estudos…</button><span class="note">a IA está lendo o edital (até 3 min)</span></div>`;
   const cont = conteudoPlano(al);

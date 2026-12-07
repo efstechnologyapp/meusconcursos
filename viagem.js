@@ -539,11 +539,30 @@ function maiusculasParaTitulo(t) {
 }
 // cartão de confirmação / edital de locais: "Local de prova: ESCOLA X", "Endereço: RUA Y, 123 - BAIRRO", "Sala: 05"
 function lerLocalTexto(txt) {
-  const t = txt.replace(/\r/g, ""), r = {};
+  // cartões em que o rótulo fica sozinho numa linha e o valor na linha de baixo (ex.: AOCP: "LOCAL" ⏎ "COLÉGIO …")
+  const ROT = /^(local(?: de prova)?|endere[cç]o|bloco\s*\/\s*sala|sala|bloco|bairro|cidade|munic[ií]pio|escola|cep)$/i;
+  const ls = txt.replace(/\r/g, "").split("\n").map(l => l.trim());
+  for (let i = 0; i < ls.length - 1; i++) if (ROT.test(ls[i]) && ls[i + 1] && !ROT.test(ls[i + 1])) { ls[i] = ls[i] + ": " + ls[i + 1]; ls[i + 1] = ""; }
+  const t = ls.join("\n"), r = {};
+  // "COLÉGIO ESTADUAL DA BAHIA - CENTRAL - AV. JOANA ANGÉLICA , S/N - NAZARÉ - SALVADOR/BA": nome, endereço, bairro e cidade numa linha só
+  const RUA = /^(av(?:enida)?\.?|rua|r\.|travessa|tv\.?|alameda|al\.|pra[cç]a|p[cç]a\.?|rodovia|rod\.?|estrada|largo|quadra|qd\.?|setor)\s/i;
+  let mL = t.match(/(?:^|\n)local(?: de prova)?\s*:\s*([^\n]{8,200})/i);
+  if (mL) {
+    const seg = mL[1].split(/\s+[-–]\s+/).map(x => x.trim()).filter(Boolean), k = seg.findIndex(x => RUA.test(x));
+    if (k > 0) {
+      r.nome = maiusculasParaTitulo(seg.slice(0, k).join(" – "));
+      const end = seg[k].replace(/\s+,/g, ","), p = end.match(/^(.+?),?\s*(?:n[º°o.]*\s*)?(\d{1,6}|s\/n)\b/i);
+      if (p) { r.logradouro = maiusculasParaTitulo(p[1].replace(/,\s*$/, "").trim()); r.numero = p[2].toUpperCase() === "S/N" ? "s/n" : p[2]; } else r.logradouro = maiusculasParaTitulo(end);
+      const resto = seg.slice(k + 1), cu = resto.length && resto[resto.length - 1].match(/^([A-Za-zÀ-ú' ]{3,40})\s*[\/-]\s*([A-Z]{2})$/);
+      if (cu) { r.cidade = maiusculasParaTitulo(cu[1].trim()); r.uf = cu[2]; resto.pop(); }
+      if (resto[0] && !/\d{5}/.test(resto[0])) r.bairro = maiusculasParaTitulo(resto[0]);
+    }
+  }
+  const mBS = t.match(/(?:^|\n)bloco\s*\/\s*sala\s*:\s*([^\n]{2,80})/i);
   let m = t.match(/(?:^|\n|\s)(?:escola|unidade|institui[cç][aã]o|estabelecimento|local\s*(?:de\s+(?:prova|realiza[cç][aã]o(?:\s+da\s+prova)?|aplica[cç][aã]o))?)\s*[:;\-–]\s*([^\n]{4,100})/i);
-  if (m && !/divulgad|ser[aá]|consult/i.test(m[1])) r.nome = maiusculasParaTitulo(m[1].replace(/\s+(endere[cç]o|sala|bloco)\b.*$/i, "").trim());
+  if (m && !r.nome && !/divulgad|ser[aá]|consult/i.test(m[1])) r.nome = maiusculasParaTitulo(m[1].replace(/\s+(endere[cç]o|sala|bloco)\b.*$/i, "").trim());
   m = t.match(/endere[cç]o\s*[:\-–]\s*([^\n]{5,140})/i);
-  if (m) {
+  if (m && !r.logradouro) {
     let e = m[1].replace(/\s*CEP[:\s]*\d{5}-?\d{3}.*$/i, "").trim();
     const p = e.match(/^(.+?),?\s*(?:n[º°o.]*\s*)?(\d{1,6}|s\/n)\b\s*[-–,]?\s*(.*)$/i);
     if (p) { r.logradouro = maiusculasParaTitulo(p[1].replace(/,\s*$/, "").trim()); r.numero = p[2]; const resto = p[3].split(/\s*[-–,]\s*/).filter(Boolean); if (resto[0] && !/\d{5}/.test(resto[0])) r.bairro = maiusculasParaTitulo(resto[0]); }
@@ -564,9 +583,22 @@ function lerLocalTexto(txt) {
   if (m && !salas.some(x => /^andar/i.test(x))) salas.splice(Math.min(1, salas.length), 0, `Andar ${+m[1]}`);
   if (salas.length) r.sala = salas.slice(0, 4).join(", ");
   limparEndereco(r);
+  if (mBS) r.sala = mBS[1].replace(/\s+[-–]\s+/g, ", ").replace(/[A-ZÀ-Ú]{2,}(?:\s+[A-ZÀ-Ú]{2,})*/g, w => maiusculasParaTitulo(w)).trim();   // "Bloco MOURA BASTOS - 1º sala 22" fica inteiro
   if (r.logradouro) r.logradouro = maiusculasParaTitulo(r.logradouro);
   for (const k in r) if (!r[k]) delete r[k];
   return r;
+}
+// "PROVA OBJETIVA - PERÍODO DA MANHÃ … DATA DA PROVA 06/12/2026 … FECHAMENTO DOS PORTÕES 08h00min"
+function portoesDoCartao(txt) {
+  const out = [], hora = h => { const m = h.match(/(\d{1,2})\s*h\s*(\d{2})?/i); return m ? `${m[1].padStart(2, "0")}:${m[2] || "00"}` : ""; };
+  const partes = txt.split(/(?=\bprova\s+(?:objetiva|discursiva|escrita|pr[aá]tica|oral|subjetiva)\b)/i).slice(1);
+  for (const p of partes) {
+    const tipo = (p.match(/^prova\s+(\S+)/i) || [])[1] || "";
+    const f = p.match(/fechamento\s+dos\s+port[õo]es\s*:?\s*\n?\s*(\d{1,2}\s*h\s*\d{0,2})/i), a = p.match(/abertura\s+dos\s+port[õo]es\s*:?\s*\n?\s*(\d{1,2}\s*h\s*\d{0,2})/i);
+    const d = p.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+    if (f) out.push({ prova: "prova " + tipo.toLowerCase(), tipo: tipo.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""), fecha: hora(f[1]), abre: a ? hora(a[1]) : "", data: d ? `${d[3]}-${d[2]}-${d[1]}` : "" });
+  }
+  return out;
 }
 async function lerDocumentoLocal(arquivo) {
   viagemAtual.arquivoNovo = arquivo; viagemAtual.removerArquivo = false;
@@ -578,12 +610,14 @@ async function lerDocumentoLocal(arquivo) {
     else txt = await textoDaImagem(arquivo, p => { st.textContent = `Lendo a imagem… ${p}%`; });
     const r = lerLocalTexto(txt), l = viagemAtual.v.local;
     const nomes = { nome: "nome do local", logradouro: "endereço", numero: "número", bairro: "bairro", cep: "CEP", cidade: "cidade", uf: "UF", sala: "sala/bloco" };
+    viagemAtual.portoes = portoesDoCartao(txt);   // fechamento dos portões de cada prova: vai para as fases ao salvar
     for (const k in r) l[k] = r[k];
     if (r.cep) { await buscarCep(r.cep); for (const k of ["logradouro", "numero", "bairro"]) if (r[k]) l[k] = r[k]; }
     desenharViagem();
     for (const k in r) { const el = document.querySelector(`#viagemConteudo [data-k="${k}"]`); if (el) el.classList.add("auto"); }
     const ach = Object.keys(r).map(k => nomes[k]);
-    $("vgStatus").textContent = ach.length ? `Arquivo juntado. Preenchido: ${ach.join(", ")}. Confira os campos destacados.` : "Arquivo juntado. Não reconheci o endereço nele; preencha manualmente.";
+    const pt = viagemAtual.portoes.length ? ` Portões: ${viagemAtual.portoes.map(p => `${p.prova} fecham às ${p.fecha}`).join("; ")} (vão para as fases ao salvar).` : "";
+    $("vgStatus").textContent = (ach.length ? `Arquivo juntado. Preenchido: ${ach.join(", ")}. Confira os campos destacados.` : "Arquivo juntado. Não reconheci o endereço nele; preencha manualmente.") + pt;
   } catch (e) { $("vgStatus").textContent = "Arquivo juntado, mas não consegui ler o texto; preencha manualmente."; }
 }
 async function lerPrintReserva(arquivo) {
@@ -617,6 +651,17 @@ function salvarViagem(apagar) {
     if (!apagar && viagemAtual.arquivoNovo) { arq("gravar", chave, viagemAtual.arquivoNovo).catch(() => toast("Não foi possível guardar o arquivo neste navegador.")); atual.local.arquivo = { nome: viagemAtual.arquivoNovo.name }; }
     const f = (x.fases || []).find(f => f.uid === uid);
     if (f) f.local = apagar ? "" : [v.local.nome, enderecoHosp(v.local), v.local.sala].filter(Boolean).join(" – ");
+    // portões lidos do cartão: cada prova vai para a fase do mesmo tipo (objetiva, discursiva…) desse bloco, sem apagar o que já foi digitado
+    if (!apagar && (viagemAtual.portoes || []).length) {
+      const bloco = (viagemAtual.bloco && viagemAtual.bloco.fases || []).map(i => x.fases[i]).filter(Boolean);
+      const sem = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      for (const p of viagemAtual.portoes) {
+        const alvo = bloco.find(fz => sem(fz.nome).includes(p.tipo) || (p.tipo === "discursiva" && /escrita|subjetiva/.test(sem(fz.nome))) || (p.tipo === "escrita" && /discursiva/.test(sem(fz.nome))));
+        if (!alvo) continue;
+        if (!alvo.portoes) alvo.portoes = p.fecha;
+        if (!alvo.data && p.data) alvo.data = p.data;
+      }
+    }
   }
   x.atualizado = new Date().toISOString();
   salvar(); render();

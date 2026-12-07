@@ -693,7 +693,7 @@ fieldset{border:none;padding:0;margin:0;display:contents}
   <div id="alertas"></div>
   <p class="section-label" id="lblProx" hidden>Em andamento</p>
   <div class="list" id="proximos"></div>
-  <p class="section-label" id="lblPass" hidden>Encerrados</p>
+  <p class="section-label" id="lblPass" hidden>Histórico de concursos</p>
   <div class="list past-list" id="passados"></div>
   <p class="note" id="aviso" hidden></p>
   <div id="ajustesAppCasa"><div id="ajustesApp" hidden>
@@ -952,8 +952,10 @@ function andamento(x){
                        .sort((a,b)=>a.f.data.localeCompare(b.f.data));
   const semData = fases.map((f,i)=>({f,i})).filter(o=>!o.f.data && o.f.situacao==="Aguardando");
   const prox = futuras[0] || null;
-  const ativo = !eliminado && (prox || semData.length>0 || !fases.length);
-  return {prox, proxSemData: semData[0]||null, eliminado, ativo, total:fases.length};
+  // prova já feita mas ainda "Aguardando": falta o resultado (gabarito, notas…), então o concurso continua em andamento
+  const aguardRes = fases.map((f,i)=>({f,i})).filter(o=>o.f.data && diasAte(o.f.data)<0 && o.f.situacao==="Aguardando").pop() || null;
+  const ativo = !eliminado && (prox || semData.length>0 || !!aguardRes || !fases.length);
+  return {prox, proxSemData: semData[0]||null, aguardRes, eliminado, ativo, total:fases.length};
 }
 
 // ---------- Lista ----------
@@ -974,7 +976,7 @@ function situacaoDoCartao(x,a){
   const prox = a.prox ? a.prox : a.proxSemData;
   const passou=(x.fases||[]).some(f=>f.situacao==="Aprovado");
   if(i<3 && !passou) return STATUS_CURTO[i>=0?i:0];
-  if(!prox) return STATUS_CURTO[i>=0?i:0];
+  if(!prox) return a.aguardRes && a.ativo ? `prova feita em ${fmtCurta(a.aguardRes.f.data)}` : STATUS_CURTO[i>=0?i:0];
   const f=prox.f, n=prox.i+1;
   if(!f.data) return `Fase ${n}: aguardando data`;
   const b=blocosDeLocal(x.fases)[prox.i];
@@ -988,7 +990,7 @@ function prazoPagamento(x){ return [x.boleto_venc,x.pag_fim].filter(v=>/^\d{4}-\
 function cardHTML(x){
   const a=andamento(x), f=a.prox&&a.prox.f;
   const d=f? parseData(f.data) : null;
-  let c = a.eliminado ? {t:"encerrado",c:"past"} : contagem(f? diasAte(f.data) : null);
+  let c = a.eliminado ? {t:"encerrado",c:"past"} : (!f && a.aguardRes) ? {t:"aguardando resultado",c:"past"} : (!a.ativo && x.fases&&x.fases.length) ? {t:"concluído",c:"past"} : contagem(f? diasAte(f.data) : null);
   const vb = x.status===STATUS[1] && prazoPagamento(x) ? diasAte(prazoPagamento(x)) : null;
   const vi = x.status===STATUS[0] && x.insc_fim ? diasAte(x.insc_fim) : null;
   const chipBoleto = vb!==null ? `<span class="count ${vb<=2?"warn":""}">${vb<0?"prazo de pagamento encerrado":vb===0?"pague hoje":vb===1?"pague até amanhã":"pague em até "+vb+" dias"}</span>`
@@ -1090,7 +1092,7 @@ function abrirVer(id){
       ${comumTxt(f,i,tur)}
       ${g.map(k=>`<div class="tl-grupo">${especificoTxt(x.fases[k],k,tur)}</div>`).join("")}${resumoV(f)}</li>`;
   }).join("");
-  const c = a.eliminado ? {t:"encerrado",c:"past"} : contagem(a.prox? diasAte(a.prox.f.data) : null);
+  const c = a.eliminado ? {t:"encerrado",c:"past"} : (!a.prox && a.aguardRes) ? {t:"aguardando resultado",c:"past"} : (!a.ativo && x.fases&&x.fases.length) ? {t:"concluído",c:"past"} : contagem(a.prox? diasAte(a.prox.f.data) : null);
   $("verConteudo").innerHTML=`
     <div class="dlg-head">${x.logo?`<img class="logo-det" src="${x.logo}" alt="">`:""}<div style="flex:1;min-width:0"><h2>${esc(x.nome)}</h2><p class="sub">${esc([x.cargo,x.banca].filter(Boolean).join(" · "))}</p></div><button type="button" class="close" data-close aria-label="Fechar">×</button></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><span class="count ${c.c}">${c.t}</span><span class="chip">${esc(MODELOS[x.tipo].rotulo)}</span></div>
@@ -1945,7 +1947,7 @@ iniciarLogin();
 setInterval(render, 60*60*1000); // atualiza a contagem se o app ficar aberto
 
 // Atualização do app: sempre confere se há versão nova (sem usar o cache do navegador) e recarrega sozinho
-const APP_VERSAO = 131;
+const APP_VERSAO = 132;
 $("versaoApp").textContent="versão "+APP_VERSAO;
 if("serviceWorker" in navigator && location.protocol.startsWith("http")){
   navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(reg=>{
