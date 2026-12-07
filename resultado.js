@@ -193,30 +193,43 @@ async function corrigirComIA() {
   $("rsIAcorrigir").disabled = true; $("rsDocsBt").disabled = true;
   const total = +(f.objetivas && f.objetivas.total) || 0;
   const instr = `Você é professor especialista em concursos para ${x.cargo || "carreiras jurídicas"}${x.banca ? ` (banca ${x.banca})` : ""}. Os arquivos são páginas do CADERNO DE QUESTÕES de uma prova objetiva de múltipla escolha e/ou a FOLHA DE RESPOSTAS (ou o caderno) com as marcações do candidato.
-TAREFA 1: para cada questão cujo enunciado e alternativas aparecem COMPLETOS nestes arquivos{FAIXA}, resolva-a você mesmo, sem olhar a marcação do candidato, com base na lei e na jurisprudência mais recente do STF e do STJ. Informe a letra correta, a matéria, a confiança ("alta", "media" ou "baixa": baixa quando depender de fatos muito recentes, lei muito nova ou houver duas alternativas defensáveis) e um fundamento curto (até 160 caracteres, citando artigo, súmula ou tema quando houver).
+TAREFA 1: para cada questão cujo enunciado e alternativas aparecem COMPLETOS nestes arquivos{FAIXA}, resolva-a você mesmo, sem olhar a marcação do candidato, com base na lei e na jurisprudência mais recente do STF e do STJ. Informe a letra correta, a matéria, a confiança ("alta", "media" ou "baixa": baixa quando depender de fatos muito recentes, lei muito nova ou houver duas alternativas defensáveis) e um fundamento curto (até 120 caracteres, citando artigo, súmula ou tema quando houver).
 TAREFA 2: se houver marcações do candidato (folha de respostas ou caderno rabiscado), leia a letra marcada em cada questão. Marcação dupla, rasura ou ilegível: "?".
 Responda só em JSON: {"questoes":[{"n":número,"materia":string,"gabarito":"A"|"B"|"C"|"D"|"E","confianca":"alta"|"media"|"baixa","fundamento":string}],"marcacoes":{"<número>":"A".."E" ou "?"}}`;
   const questoes = {}, marc = {};
   const juntar = r => {
     for (const q of (r && r.questoes) || []) { const n = parseInt(q.n, 10), g = String(q.gabarito || "").trim().toUpperCase().charAt(0); if (!n || !"ABCDE".includes(g) || !g) continue;
-      const peso = { alta: 3, media: 2, baixa: 1 }[q.confianca] || 1; if (!questoes[n] || peso > questoes[n].peso) questoes[n] = { n, g, m: String(q.materia || "").slice(0, 40), c: q.confianca || "media", fu: String(q.fundamento || "").slice(0, 200), peso }; }
+      const peso = { alta: 3, media: 2, baixa: 1 }[q.confianca] || 1; if (!questoes[n] || peso > questoes[n].peso) questoes[n] = { n, g, m: String(q.materia || "").slice(0, 40), c: q.confianca || "media", fu: String(q.fundamento || "").slice(0, 160), peso }; }
     for (const [k, v] of Object.entries((r && r.marcacoes) || {})) { const n = parseInt(k, 10), L = String(v || "").trim().toUpperCase().charAt(0); if (n && ("ABCDE?".includes(L)) && L && (!marc[n] || marc[n] === "?")) marc[n] = L; }
   };
   try {
     const pdfs = docs.filter(d => /pdf/i.test(d.type) || /\.pdf$/i.test(d.name)), fotos = docs.filter(d => !pdfs.includes(d));
     const partesFotos = await Promise.all(fotos.map(fotoParaParte)), partesPdf = await Promise.all(pdfs.map(fotoParaParte));
+    // lotes pequenos (cada chamada precisa terminar em cerca de 1 minuto no servidor): 3 fotos com 1 de sobreposição,
+    // ou 10 questões por vez no PDF; 3 chamadas ao mesmo tempo; quem falhar tenta de novo no fim
     const lotes = [];
-    if (partesPdf.length) { const faixas = total ? Math.ceil(total / 25) : 4; for (let k = 0; k < faixas; k++) lotes.push({ partes: partesPdf, faixa: ` (APENAS as questões ${k * 25 + 1} a ${(k + 1) * 25})` }); }
-    for (let k = 0; k < partesFotos.length; k += 4) lotes.push({ partes: partesFotos.slice(Math.max(0, k - 1), k + 4), faixa: "" });
-    for (let k = 0; k < lotes.length; k++) {
-      st().textContent = `Corrigindo… parte ${k + 1} de ${lotes.length}`;
-      try { juntar(await gemini(instr.replace("{FAIXA}", lotes[k].faixa), { partes: lotes[k].partes, ms: 300000, temperatura: 0 })); }
-      catch (e) { try { juntar(await gemini(instr.replace("{FAIXA}", lotes[k].faixa), { partes: lotes[k].partes, ms: 300000, temperatura: 0 })); } catch (e2) { console.warn("lote IA", k, e2); } }
-    }
+    if (partesPdf.length) { const faixas = Math.ceil((total || 100) / 10); for (let k = 0; k < faixas; k++) lotes.push({ partes: partesPdf, faixa: ` (APENAS as questões ${k * 10 + 1} a ${(k + 1) * 10})` }); }
+    for (let k = 0; k < partesFotos.length; k += 2) lotes.push({ partes: partesFotos.slice(Math.max(0, k - 1), k + 2), faixa: "" });
+    let feitos = 0, ultimoErro = "";
+    const falhos = [];
+    const rodar = async lote => {
+      try { juntar(await gemini(instr.replace("{FAIXA}", lote.faixa), { partes: lote.partes, ms: 150000, temperatura: 0 })); return true; }
+      catch (e) { ultimoErro = e.message || String(e); return false; }
+    };
+    const status = () => { st().textContent = `Corrigindo… parte ${feitos} de ${lotes.length}${falhos.length ? ` · ${falhos.length} para tentar de novo` : ""}`; };
+    let prox = 0;
+    const trabalhador = async () => { while (prox < lotes.length) { const l = lotes[prox++]; if (!(await rodar(l))) falhos.push(l); feitos++; status(); } };
+    status();
+    await Promise.all([trabalhador(), trabalhador(), trabalhador()]);
+    const restantes = [];
+    for (let k = 0; k < falhos.length; k++) { st().textContent = `Tentando de novo… ${k + 1} de ${falhos.length}`; if (!(await rodar(falhos[k]))) restantes.push(falhos[k]); }
+    if (restantes.length === lotes.length) throw new Error(ultimoErro || "a IA não respondeu");
+    resAtual.partesFalhas = restantes.length;
     const nums = Object.keys(questoes).map(Number).sort((a, b) => a - b);
     if (!nums.length) throw new Error("não encontrei questões nos arquivos");
     const lista = nums.map(n => ({ n, s: marc[n] || "", g: questoes[n].g, m: questoes[n].m, c: questoes[n].c, fu: questoes[n].fu }));
     resAtual.ia = calcularIA({ quando: new Date().toISOString(), questoes: lista, total: total || nums.length });
+    if (total) { const tem = new Set(nums); resAtual.ia.faltando = []; for (let n = 1; n <= total; n++) if (!tem.has(n)) resAtual.ia.faltando.push(n); }
     resAtual.refazer = false;
     verCorrecaoIA(x, f, resAtual.ia, true);
   } catch (e) {
@@ -244,6 +257,7 @@ function verCorrecaoIA(x, f, ia, podeUsar, gab) {
     <div class="ia-resumo"><div class="ia-big">${ia.acertos} <span>de ${tot} (${fmtNum(pct)}%)</span></div>
       <div>${m !== null ? (pct >= m ? `<span class="chip ok">✓ atinge a nota mínima (${fmtNum(m)}%)</span>` : `<span class="chip warn">abaixo da nota mínima (${fmtNum(m)}%)</span>`) : ""}${margem !== null && Math.abs(margem) <= 3 ? ` <span class="chip warn">${margem >= 0 ? `margem de ${margem} ponto${margem === 1 ? "" : "s"}` : `falta${-margem > 1 ? "m" : ""} ${-margem} ponto${-margem > 1 ? "s" : ""}`}</span>` : ""}</div>
       <p class="note">Estimativa da IA. Vale conferir quando sair o gabarito preliminar da banca.</p></div>
+    ${(ia.faltando || []).length ? `<div class="note crit"><div><b>Questões não corrigidas:</b> ${ia.faltando.length > 12 ? ia.faltando.length + " questões" : ia.faltando.join(", ")}. A IA não conseguiu ler essas questões nas fotos; a nota acima não conta com elas. Use “Corrigir de novo” com fotos mais nítidas dessas páginas.</div></div>` : ""}
     ${ia.duvidaMarc.length ? `<div><h4>Marcações a confirmar</h4><p class="note">O Gemini não conseguiu ler com certeza. Informe a letra que você marcou:</p><div class="ia-marc">${ia.duvidaMarc.map(n => `<label><b>${n}</b><select data-iamarc="${n}"><option value="">—</option>${"ABCDE".split("").map(L => `<option${(ia.questoes.find(q => q.n === n) || {}).s === L ? " selected" : ""}>${L}</option>`).join("")}</select></label>`).join("")}</div></div>` : ""}
     ${ia.conferir.length ? `<div><h4>Questões para conferir (confiança baixa)</h4>${ia.questoes.filter(q => ia.conferir.includes(q.n)).map(qHTML).join("")}</div>` : ""}
     <div><h4>Por matéria</h4><table class="ia-tab">${ia.materias.map(r => `<tr><td>${esc(r.m)}</td><td>${r.a} / ${r.n}</td></tr>`).join("")}</table></div>
