@@ -481,7 +481,7 @@ function corpoBanca(ia, gab) {
     ${gab.anuladas.length || gab.recurso.length ? `<p class="note" style="color:var(--ink)">${gab.anuladas.length ? `Anuladas (contam como acerto): ${gab.anuladas.join(", ")}. ` : ""}${gab.recurso.length ? `Recurso sugerido: ${gab.recurso.join(", ")}.` : ""}</p>` : ""}
     <div><h4>Por matéria</h4><table class="ia-tab">${Object.entries(pm).map(([m, [a, n]]) => `<tr><td>${esc(m)}</td><td>${a} / ${n}</td></tr>`).join("")}</table></div>
     <div><h4>Suas marcações <span class="note">(lidas nas fotos)</span></h4><p class="note">Confira com o seu caderno. Se alguma letra estiver errada, toque nela e corrija.</p>
-      <div class="ia-grade">${ia.questoes.map(q => `<button type="button" data-iagrade="${q.n}" class="${banca(q) ? (certa(q) ? "v" : "x") : ""}"><small>${q.n}</small>${esc(q.s === "R" ? "2×" : q.s || "—")}</button>`).join("")}</div>
+      <div class="ia-grade">${ia.questoes.map(q => `<button type="button" data-iagrade="${q.n}" class="${banca(q) ? (certa(q) ? "v" : "x") : ""}"><small>${q.n}</small>${esc(q.s || "—")}</button>`).join("")}</div>
       <div id="iaGradeEd"></div></div>
     <div><h4>Respostas do Gemini <span class="note">(${comB.filter(q => banca(q) === "X" || q.g === banca(q)).length} de ${comB.length} iguais à banca)</span></h4><p class="note">O gabarito que o Gemini montou antes do da banca. Verde: igual à banca; vermelho: diferente.</p>
       <div class="ia-grade gem">${ia.questoes.map(q => `<span class="${banca(q) ? (banca(q) === "X" || q.g === banca(q) ? "v" : "x") : ""}"><small>${q.n}</small>${esc(q.g || "—")}</span>`).join("")}</div></div>`;
@@ -527,7 +527,7 @@ function verCorrecaoIA(x, f, ia, podeUsar, gab) {
   $("iaConteudo").querySelectorAll("[data-iagrade]").forEach(bt => bt.onclick = () => {
     const n = +bt.dataset.iagrade, q = ia.questoes.find(z => z.n === n) || {}, ed = $("iaGradeEd");
     $("iaConteudo").querySelectorAll("[data-iagrade].sel").forEach(b => b.classList.remove("sel")); bt.classList.add("sel");
-    ed.innerHTML = `<div class="ia-conf-l"><div><b>Questão ${n}</b><br><span class="note">você marcou</span></div><div class="ia-letras">${"ABCDE".split("").map(L => `<button type="button" data-iafix="${n}" data-l="${L}" class="${q.s === L ? "sel" : ""}">${L}</button>`).join("")}<button type="button" data-iafix="${n}" data-l="R" class="${q.s === "R" ? "sel" : ""}" title="duas marcações (rasura): conta como erro" style="width:auto;padding:0 8px;border-radius:16px">2×</button></div></div>`;
+    ed.innerHTML = `<div class="ia-conf-l"><div><b>Questão ${n}</b><br><span class="note">você marcou</span></div><div class="ia-letras">${"ABCDE".split("").map(L => `<button type="button" data-iafix="${n}" data-l="${L}" class="${q.s === L ? "sel" : ""}">${L}</button>`).join("")}</div></div>`;
     ligarFix();
   });
   const ligarFix = () => $("iaConteudo").querySelectorAll("[data-iaconf],[data-iafix]").forEach(bt => bt.onclick = () => {
