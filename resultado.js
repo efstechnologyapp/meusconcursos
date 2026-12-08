@@ -147,7 +147,9 @@ function salvarResultadoFase() {
   f.nota = $("rsNota").value.trim(); f.classificacao = $("rsClass").value.trim(); f.obs = $("rsObs").value;
   if (linha) f.resultado_linha = linha;
   if (resAtual.ia) f.ia = resAtual.ia;
-  if (f.fonte === "ia" && f.ia) apagarJob(id, f.uid);
+  // só apaga a tarefa (e as fotos) se ela já terminou: correção rodando ou interrompida nunca se perde ao salvar
+  const jbS = lerJob(id, f.uid), rodandoAqui = iaJob && iaJob.id === id && iaJob.uid === f.uid && iaJob.estado === "rodando";
+  if (f.fonte === "ia" && f.ia && !rodandoAqui && (!jbS || jbS.estado === "pronto")) apagarJob(id, f.uid);
   if (resAtual.gab) f.gab = resAtual.gab;
   if (arquivo) { arq("gravar", `${id}:res:${f.uid}`, arquivo).catch(() => {}); f.resultado_arquivo = { nome: arquivo.name }; }
   x.atualizado = new Date().toISOString();
