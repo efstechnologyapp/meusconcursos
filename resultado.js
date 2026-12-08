@@ -318,7 +318,7 @@ function resultadoDoJob(jb) {
   if (jb.total) { const tem = new Set(nums); ia.faltando = []; for (let n = 1; n <= jb.total; n++) if (!tem.has(n)) ia.faltando.push(n); }
   return ia;
 }
-async function corrigirComIA(continuar) {
+async function corrigirComIA(continuar, minimizado) {
   const { x, f } = resAtual, id = x.id, uid = f.uid, i = x.fases.indexOf(f);
   if (iaJob && iaJob.estado === "rodando") { toast("Já há uma correção em andamento. Espere terminar."); return; }
   if (typeof iaLigada === "function" && !iaLigada()) { const st = $("rsIAst"); if (st) st.textContent = "A IA não está disponível: confira sua chave do Gemini no seu perfil."; return; }
@@ -332,7 +332,7 @@ async function corrigirComIA(continuar) {
     for (let k = 0; k < docs.length; k++) await arq("gravar", `${id}:iadoc:${uid}:${k}`, docs[k]).catch(() => {});
     gravarJob(jb);
   }
-  iaJob = Object.assign(jb, { estado: "rodando", msg: "Preparando as fotos…", t0: Date.now(), sessao: 0, min: false });
+  iaJob = Object.assign(jb, { estado: "rodando", msg: "Preparando as fotos…", t0: Date.now(), sessao: 0, min: !!minimizado });
   desenharBlocoIA(); desenharSeloIA();
   const espera = ms => new Promise(r => setTimeout(r, ms));
   let ultimoErro = "";
@@ -412,8 +412,8 @@ function desenharSeloIA() {
     if (!rm) { if (el) el.remove(); return; }
     if (!el) { el = document.createElement("div"); el.id = "iaSelo"; document.body.appendChild(el); }
     const r = rm.r, ond = `${esc(siglaCurta(rm.x.nome))} · ${esc(String(rm.f.nome || "").replace(/\s*[–-].*$/, ""))}`;
-    const tit = r.estado === "pronto" ? `✓ Correção pronta no ${esc(r.onde)}` : r.estado === "erro" ? `Correção parada no ${esc(r.onde)}` : `${r.onde === "celular" ? "📱" : "💻"} Corrigindo no ${esc(r.onde)}`;
-    el.className = "ia-selo" + (r.estado === "pronto" ? " ok" : r.estado === "erro" ? " warn" : "");
+    const tit = r.estado === "pronto" ? `✓ Correção pronta no ${esc(r.onde)}` : r.estado === "erro" ? `⏸ Correção interrompida no ${esc(r.onde)}` : `${r.onde === "celular" ? "📱" : "💻"} Corrigindo no ${esc(r.onde)}`;
+    el.className = "ia-selo" + (r.estado === "pronto" ? " ok" : r.estado === "erro" ? " erro" : "");
     el.innerHTML = `<div class="r"><b>${tit}</b><button type="button" data-iaselo>abrir</button></div><div class="r"><small>${ond}</small><small>${r.n ? `${r.feitos} de ${r.n} partes` : "preparando…"}</small></div>`;
     el.querySelector("[data-iaselo]").onclick = () => { $("dlgVer").open && $("dlgVer").close(); abrirResultadoFase(rm.x.id, rm.i); };
     return;
@@ -424,12 +424,22 @@ function desenharSeloIA() {
     const ia = jb.ia, pct = ia.total ? Math.round(ia.acertos / ia.total * 1000) / 10 : 0;
     el.className = "ia-selo ok"; el.innerHTML = `<div class="r"><b>✓ Correção pronta</b><button type="button" data-iaselo>ver resultado</button></div><div class="r"><small>${onde} · ${ia.acertos} de ${ia.total} (${fmtNum(pct)}%)</small></div>`;
   } else if (jb.estado === "erro") {
-    el.className = "ia-selo warn"; el.innerHTML = `<div class="r"><b>Correção parada</b><button type="button" data-iaselo>abrir</button></div><div class="r"><small>${onde} · ${jb.feitos.length} de ${jb.lotes} partes salvas</small></div>`;
+    el.className = "ia-selo erro"; el.innerHTML = `<div class="r"><b>⏸ Correção interrompida</b><span class="bts"><button type="button" data-iaselo>abrir</button><button type="button" class="cont" data-iacont>▶ continuar</button></span></div><div class="r"><small>${onde}</small><small>${jb.feitos.length} de ${jb.lotes || "?"} partes salvas</small></div>`;
   } else {
     const p = textoProgressoIA();
     el.className = "ia-selo"; el.innerHTML = `<div class="r"><b>✨ Corrigindo a prova</b><button type="button" data-iaselo>abrir</button></div><div class="r"><small>${onde}</small><small>${p.n ? `parte ${Math.min(p.feitos + 1, p.n)} de ${p.n} · ${p.pct}%` : "preparando…"}</small></div><div class="bar"><i style="width:${p.pct}%"></i></div>${p.resta || jb.msg ? `<div class="r"><small>${esc(jb.msg || p.resta)}</small></div>` : ""}`;
   }
   el.querySelector("[data-iaselo]").onclick = reabrirIA;
+  const ct = el.querySelector("[data-iacont]"); if (ct) ct.onclick = continuarPeloSelo;
+}
+// "▶ continuar" no selo vermelho: retoma sem abrir a janela (só as partes que faltam)
+function continuarPeloSelo() {
+  const jb = iaJob; if (!jb) return;
+  const x = itens.find(z => z.id === jb.id); if (!x) return;
+  const i = x.fases.findIndex(f => f.uid === jb.uid); if (i < 0) return;
+  const f = x.fases[i];
+  if (!naJanelaDoJob()) resAtual = { id: x.id, i, arquivo: null, x, f, docs: [], ia: f.ia || null, gab: f.gab || null };
+  corrigirComIA(true, !naJanelaDoJob());
 }
 const siglaCurta = nome => typeof siglaDoOrgao === "function" ? siglaDoOrgao(nome) : nome;
 // ao entrar no app: correção que ficou pela metade aparece no selo (laranja), para continuar
