@@ -465,34 +465,52 @@ function calcularIA(ia) {
   ia.conferir = ia.questoes.filter(q => q.c === "baixa").map(q => q.n);
   return ia;
 }
+// acertos pela banca, refeitos depois que você corrige uma marcação
+function recalcularGab(gab, ia) {
+  let ac = 0; const rec = [];
+  for (const q of ia.questoes) { const b = gab.resp[q.n]; if (!b) continue; if (b === "X" || q.s === b) ac++; else if (q.s && q.s === q.g && q.c === "alta") rec.push(q.n); }
+  gab.acertos = ac; gab.recurso = rec;
+}
+function aplicarGabNosCampos() {
+  const g = resAtual.gab, f = resAtual.f, tot = resAtual.ia.total, escala = String(f.criterio || "").match(/de (\d+) pontos/);
+  $("rsFonte").value = g.tipo;
+  if ($("rsAc")) $("rsAc").value = g.acertos;
+  $("rsNota").value = String(escala && tot ? Math.round(g.acertos * (+escala[1]) / tot * 100) / 100 : g.acertos).replace(".", ",");
+  ["rsFonte", "rsAc", "rsNota"].forEach(k => $(k) && $(k).classList.add("auto"));
+  $("rsAc") && $("rsAc").oninput && $("rsAc").oninput();
+  desenharBlocoIA();
+}
 function verCorrecaoIA(x, f, ia, podeUsar, gab) {
   gab = gab || ((resAtual && resAtual.f === f) ? resAtual.gab : f.gab) || null;
-  const tot = ia.total, pct = tot ? Math.round(ia.acertos / tot * 1000) / 10 : 0, m = minimoPct(f);
+  const tot = ia.total, acT = gab ? gab.acertos : ia.acertos, pct = tot ? Math.round(acT / tot * 1000) / 10 : 0, m = minimoPct(f);
   const margem = m !== null ? Math.round((pct - m) / 100 * tot) : null;
   const erradas = ia.questoes.filter(q => q.s && q.s !== "?" && q.s !== q.g);
-  const qHTML = q => `<details class="ia-q"><summary><b>${q.n}</b> Sua ${esc(q.s || "—")} · Gemini ${esc(q.g)}${gab && gab.resp[q.n] ? ` · Banca ${esc(gab.resp[q.n] === "X" ? "anulada" : gab.resp[q.n])}` : ""} ${q.s === ((gab && gab.resp[q.n] && gab.resp[q.n] !== "X") ? gab.resp[q.n] : q.g) || (gab && gab.resp[q.n] === "X") ? `<span class="v">✓</span>` : `<span class="x">✗</span>`}${gab && gab.recurso.includes(q.n) ? ` <span class="note">· recurso sugerido</span>` : ""}${q.c === "baixa" ? ` <span class="note">· confiança baixa</span>` : ""}</summary><p class="note">${esc(q.m ? q.m + ". " : "")}${esc(q.fu || "")}</p></details>`;
+  const qHTML = q => `<details class="ia-q"><summary><b>${q.n}</b> Sua ${esc(q.s || "—")} · Gemini ${esc(q.g)}${gab && gab.resp[q.n] ? ` · Banca ${esc(gab.resp[q.n] === "X" ? "anulada" : gab.resp[q.n])}` : ""} ${q.s === ((gab && gab.resp[q.n] && gab.resp[q.n] !== "X") ? gab.resp[q.n] : q.g) || (gab && gab.resp[q.n] === "X") ? `<span class="v">✓</span>` : `<span class="x">✗</span>`}${gab && gab.recurso.includes(q.n) ? ` <span class="note">· recurso sugerido</span>` : ""}${q.c === "baixa" ? ` <span class="note">· confiança baixa</span>` : ""}</summary><div class="ia-fix"><span class="note">Você marcou:</span><span class="ia-letras">${"ABCDE".split("").map(L => `<button type="button" data-iafix="${q.n}" data-l="${L}" class="${q.s === L ? "sel" : ""}">${L}</button>`).join("")}</span></div><p class="note">${esc(q.m ? q.m + ". " : "")}${esc(q.fu || "")}</p></details>`;
   $("iaConteudo").innerHTML = `
     <div class="dlg-head"><div style="flex:1;min-width:0"><h2>Correção pelo Gemini</h2><p class="sub">${esc(f.nome || "")} · ${esc(x.nome)}</p></div><button type="button" class="close" data-close aria-label="Fechar">×</button></div>
-    <div class="ia-resumo"><div class="ia-big">${ia.acertos} <span>de ${tot} (${fmtNum(pct)}%)</span></div>
+    <div class="ia-resumo"><div class="ia-big">${acT} <span>de ${tot} (${fmtNum(pct)}%)</span></div>
       <div>${m !== null ? (pct >= m ? `<span class="chip ok">✓ atinge a nota mínima (${fmtNum(m)}%)</span>` : `<span class="chip warn">abaixo da nota mínima (${fmtNum(m)}%)</span>`) : ""}${margem !== null && Math.abs(margem) <= 3 ? ` <span class="chip warn">${margem >= 0 ? `margem de ${margem} ponto${margem === 1 ? "" : "s"}` : `falta${-margem > 1 ? "m" : ""} ${-margem} ponto${-margem > 1 ? "s" : ""}`}</span>` : ""}</div>
-      <p class="note">Estimativa da IA. Vale conferir quando sair o gabarito preliminar da banca.</p></div>
+      <p class="note">${gab ? `Pelo gabarito ${gab.tipo} da banca, com as suas marcações como o Gemini leu. Se alguma estiver errada, corrija em “Ver todas as questões”.` : "Estimativa da IA. Vale conferir quando sair o gabarito preliminar da banca."}</p></div>
     ${(ia.faltando || []).length ? `<div class="note crit"><div><b>Questões não corrigidas:</b> ${ia.faltando.length > 12 ? ia.faltando.length + " questões" : ia.faltando.join(", ")}. A IA não conseguiu ler essas questões nas fotos; a nota acima não conta com elas. Use “Corrigir de novo” com fotos mais nítidas dessas páginas.</div></div>` : ""}
     ${ia.duvidaMarc.length ? `<div class="ia-conf"><h4>Confirme suas respostas <span class="note">(${ia.duvidaMarc.filter(n => !(ia.questoes.find(q => q.n === n) || {}).ok).length} de ${ia.duvidaMarc.length} pendentes)</span></h4><p class="note">A leitura das fotos ficou em dúvida nestas questões. Escolha a letra que você marcou; a nota é recalculada na hora.</p>
       ${ia.duvidaMarc.map(n => { const q = ia.questoes.find(z => z.n === n) || {}; return `<div class="ia-conf-l${q.ok ? " ok" : ""}"><div><b>Questão ${n}</b><br><span class="note">${esc(q.ok ? `✓ confirmada por você: ${q.s}` : q.motivo || "leitura duvidosa")}</span></div><div class="ia-letras">${"ABCDE".split("").map(L => `<button type="button" data-iaconf="${n}" data-l="${L}" class="${q.ok && q.s === L ? "sel" : ""}">${L}</button>`).join("")}</div></div>`; }).join("")}</div>` : ""}
     ${ia.conferir.length ? `<div><h4>Questões para conferir (confiança baixa)</h4>${ia.questoes.filter(q => ia.conferir.includes(q.n)).map(qHTML).join("")}</div>` : ""}
     <div><h4>Por matéria</h4><table class="ia-tab">${ia.materias.map(r => `<tr><td>${esc(r.m)}</td><td>${r.a} / ${r.n}</td></tr>`).join("")}</table></div>
     <div><h4>Suas respostas × Gemini <span class="note">(${erradas.length} diferentes)</span></h4>${erradas.map(qHTML).join("") || `<p class="note">Nenhuma diferença.</p>`}
-      <details class="ia-q"><summary class="note">Ver todas as ${ia.questoes.length} questões</summary>${ia.questoes.map(qHTML).join("")}</details></div>
+      <details class="ia-q todas"><summary class="note">Ver todas as ${ia.questoes.length} questões · toque numa para corrigir a letra que você marcou</summary>${ia.questoes.map(qHTML).join("")}</details></div>
     ${gab ? `<div><h4>Gabarito ${gab.tipo} da banca</h4><p class="note" style="color:var(--ink)"><b>${gab.acertos} acertos</b>${gab.recurso.length ? ` · recurso sugerido: ${gab.recurso.join(", ")}` : " · nenhum recurso sugerido"}${gab.anuladas.length ? ` · anuladas: ${gab.anuladas.join(", ")}` : ""}</p></div>` : ""}
     <div class="actions" style="justify-content:space-between"><button type="button" class="mini-bt" id="iaPdf">📄 Baixar correção (PDF)</button><span style="display:flex;gap:8px">${podeUsar ? `<button type="button" id="iaFechar">Voltar</button><button type="button" class="primary" id="iaUsar">Usar este resultado</button>` : `<button type="button" data-close>Fechar</button>`}</span></div>`;
   $("iaPdf").onclick = () => imprimirCorrecao(x, f, ia, gab);
-  $("iaConteudo").querySelectorAll("[data-iaconf]").forEach(bt => bt.onclick = () => {
-    const q = ia.questoes.find(z => z.n === +bt.dataset.iaconf); if (!q) return;
+  $("iaConteudo").querySelectorAll("[data-iaconf],[data-iafix]").forEach(bt => bt.onclick = () => {
+    const q = ia.questoes.find(z => z.n === +(bt.dataset.iaconf || bt.dataset.iafix)); if (!q) return;
+    const aberta = bt.dataset.iafix ? q.n : null;
     q.s = bt.dataset.l; q.ok = 1;
-    calcularIA(ia);
+    calcularIA(ia); if (gab) { recalcularGab(gab, ia); if (resAtual && resAtual.gab === gab && $("dlgRes").open) aplicarGabNosCampos(); }
     if (iaJob && iaJob.ia === ia) gravarJob(iaJob);   // a confirmação não se perde se o app fechar
     const y = $("iaConteudo").closest(".dlg") || $("iaConteudo"), topo = y.scrollTop;
-    verCorrecaoIA(x, f, ia, podeUsar); y.scrollTop = topo;
+    verCorrecaoIA(x, f, ia, podeUsar, gab);
+    if (aberta) { const tudo = $("iaConteudo").querySelector("details.todas"); if (tudo) tudo.open = true; $("iaConteudo").querySelectorAll(`[data-iafix="${aberta}"]`).forEach(b => b.closest("details").open = true); }
+    y.scrollTop = topo;
   });
   if (podeUsar) {
     $("iaFechar").onclick = () => { $("dlgIA").close(); desenharBlocoIA(); };

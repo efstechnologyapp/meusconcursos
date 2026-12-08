@@ -578,7 +578,7 @@ fieldset{border:none;padding:0;margin:0;display:contents}
 .close.min-ic{font-size:26px;line-height:1;margin-right:4px}
 .ia-conf{border:1px solid #e0b400;background:#fffaf0;border-radius:12px;padding:10px 12px}.ia-conf h4{margin-top:0}
 .ia-conf-l{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}.ia-conf-l .note{font-size:12px}
-.ia-letras{display:flex;gap:4px;flex-shrink:0}.ia-letras button{width:32px;height:32px;border-radius:50%;border:1px solid var(--line);background:#fff;font:inherit;font-weight:700;color:var(--ink);cursor:pointer}.ia-letras button.sel{background:var(--ink);color:#fff;border-color:var(--ink)}
+.ia-letras{display:flex;gap:4px;flex-shrink:0}.ia-fix{display:flex;align-items:center;gap:8px;margin:6px 0}.ia-fix .ia-letras button{width:28px;height:28px;font-size:12px}.ia-letras button{width:32px;height:32px;border-radius:50%;border:1px solid var(--line);background:#fff;font:inherit;font-weight:700;color:var(--ink);cursor:pointer}.ia-letras button.sel{background:var(--ink);color:#fff;border-color:var(--ink)}
 .ia-conf-l.ok .note{color:var(--ok)}
 .res-bts{display:flex;gap:8px;flex-wrap:wrap}
 .ia-linha{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -2071,7 +2071,7 @@ iniciarLogin();
 setInterval(render, 60*60*1000); // atualiza a contagem se o app ficar aberto
 
 // Atualização do app: sempre confere se há versão nova (sem usar o cache do navegador) e recarrega sozinho
-const APP_VERSAO=155;
+const APP_VERSAO=156;
 $("versaoApp").textContent="versão "+APP_VERSAO;
 if("serviceWorker" in navigator && location.protocol.startsWith("http")){
   navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(reg=>{
