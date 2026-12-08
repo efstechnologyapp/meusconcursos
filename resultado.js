@@ -170,18 +170,7 @@ document.addEventListener("click", e => {
 function desenharBlocoIA() {
   const box = $("rsIA"); if (!box || !resAtual) return;
   if ($("rsFonte").value !== "ia") { box.innerHTML = htmlBlocoGabarito(); ligarBlocoGabarito(); return; }
-  const ia = resAtual.ia, n = resAtual.docs.length;
-  if (ia && !resAtual.refazer) {
-    const conf = (ia.conferir || []).length, m = minimoPct(resAtual.f), pct = ia.total ? Math.round(ia.acertos / ia.total * 1000) / 10 : null;
-    box.innerHTML = `<div class="ia-ok"><div><b>✓ Corrigido pelo Gemini</b> <span class="note">· ${esc(new Date(ia.quando).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }))} · ${ia.acertos} de ${ia.total}</span></div>
-      <div>${m !== null && pct !== null ? (pct >= m ? `<span class="chip ok">✓ atinge a nota mínima (${fmtNum(m)}%)</span>` : `<span class="chip warn">abaixo da nota mínima (${fmtNum(m)}%)</span>`) : ""}${conf ? ` <span class="chip warn">${conf} para conferir</span>` : ""}</div>
-      <div class="ia-linha"><button type="button" class="mini-bt" id="rsIAver">📄 Ver correção</button><button type="button" class="mini-bt" id="rsIAgab">📎 Gabarito da banca</button><button type="button" class="mini-bt" id="rsIArefazer">↻ Corrigir de novo</button></div></div>`;
-    $("rsIAver").onclick = () => verCorrecaoIA(resAtual.x, resAtual.f, resAtual.ia, true);
-    $("rsIArefazer").onclick = () => { resAtual.refazer = true; resAtual.ia = null; apagarJob(resAtual.x.id, resAtual.f.uid); desenharBlocoIA(); };
-    $("rsIAgab").onclick = () => { $("rsFonte").value = "preliminar"; desenharBlocoIA(); $("rsGab").click(); };
-    return;
-  }
-  const x = resAtual.x, f = resAtual.f, jb = iaJob && iaJob.id === x.id && iaJob.uid === f.uid ? iaJob : null;
+  const n = resAtual.docs.length, x = resAtual.x, f = resAtual.f, jb = iaJob && iaJob.id === x.id && iaJob.uid === f.uid ? iaJob : null;
   if (jb && jb.estado === "rodando") {
     const p = textoProgressoIA();
     box.innerHTML = `<div class="ia-linha"><button type="button" class="mini-bt" disabled>📎 Caderno e rascunho do gabarito <span class="cont">${jb.nDocs}</span></button></div>
@@ -192,13 +181,24 @@ function desenharBlocoIA() {
   }
   if ($("rsMinIc")) $("rsMinIc").hidden = true;
   const salvo = lerJob(x.id, f.uid);
-  if (salvo && salvo.estado === "pronto" && salvo.ia && !resAtual.refazer) { resAtual.ia = salvo.ia; return desenharBlocoIA(); }
+  if (salvo && salvo.estado === "pronto" && salvo.ia && !resAtual.refazer) resAtual.ia = salvo.ia; // a correção nova vale mais que a salva antes
   if (salvo && salvo.lotes && salvo.feitos.length < salvo.lotes && !resAtual.refazer) {
     box.innerHTML = `<div class="ia-ok"><div><b>Correção interrompida</b> <span class="note">· ${salvo.feitos.length} de ${salvo.lotes} partes já corrigidas e salvas</span></div>
       ${jb && jb.msg ? `<p class="note" style="margin:0;font-size:12px">${esc(jb.msg)}</p>` : ""}
       <div class="ia-linha"><button type="button" class="mini-ia" id="rsIAcont">▶ Continuar de onde parou</button><button type="button" class="mini-bt" id="rsIArecom">Recomeçar</button></div></div>`;
     $("rsIAcont").onclick = () => corrigirComIA(true);
     $("rsIArecom").onclick = () => { apagarJob(x.id, f.uid); if (iaJob && iaJob.id === x.id && iaJob.uid === f.uid) { iaJob = null; desenharSeloIA(); } desenharBlocoIA(); };
+    return;
+  }
+  const ia = resAtual.ia;
+  if (ia && !resAtual.refazer) {
+    const conf = (ia.conferir || []).length, m = minimoPct(resAtual.f), pct = ia.total ? Math.round(ia.acertos / ia.total * 1000) / 10 : null;
+    box.innerHTML = `<div class="ia-ok"><div><b>✓ Corrigido pelo Gemini</b> <span class="note">· ${esc(new Date(ia.quando).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }))} · ${ia.acertos} de ${ia.total}</span></div>
+      <div>${m !== null && pct !== null ? (pct >= m ? `<span class="chip ok">✓ atinge a nota mínima (${fmtNum(m)}%)</span>` : `<span class="chip warn">abaixo da nota mínima (${fmtNum(m)}%)</span>`) : ""}${conf ? ` <span class="chip warn">${conf} para conferir</span>` : ""}</div>
+      <div class="ia-linha"><button type="button" class="mini-bt" id="rsIAver">📄 Ver correção</button><button type="button" class="mini-bt" id="rsIAgab">📎 Gabarito da banca</button><button type="button" class="mini-bt" id="rsIArefazer">↻ Corrigir de novo</button></div></div>`;
+    $("rsIAver").onclick = () => verCorrecaoIA(resAtual.x, resAtual.f, resAtual.ia, true);
+    $("rsIArefazer").onclick = () => { resAtual.refazer = true; resAtual.ia = null; apagarJob(resAtual.x.id, resAtual.f.uid); desenharBlocoIA(); };
+    $("rsIAgab").onclick = () => { $("rsFonte").value = "preliminar"; desenharBlocoIA(); $("rsGab").click(); };
     return;
   }
   box.innerHTML = `<div class="ia-linha"><button type="button" class="mini-bt" id="rsDocsBt">📎 Caderno e rascunho do gabarito${n ? ` <span class="cont">${n}</span>` : ""}</button><input type="file" id="rsDocs" accept="image/*,application/pdf" multiple hidden>
