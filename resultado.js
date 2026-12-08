@@ -83,7 +83,7 @@ function abrirResultadoFase(id, i) {
   const tot = f.objetivas && f.objetivas.total;
   const crit = typeof htmlCriterio === "function" ? htmlCriterio({ criterio: String(f.criterio || "").split("\n").filter(l => /^Nota mínima/.test(l)).join("\n") }) : "";
   $("resConteudo").innerHTML = `
-    <div class="dlg-head"><div style="flex:1;min-width:0"><h2>${esc(f.nome || "Fase " + (i + 1))}</h2><p class="sub">${esc(x.nome)}${f.data ? " · prova em " + esc(fmtCurta(f.data)) : ""}</p></div><button type="button" class="close" data-close aria-label="Fechar">×</button></div>
+    <div class="dlg-head"><div style="flex:1;min-width:0"><h2>${esc(f.nome || "Fase " + (i + 1))}</h2><p class="sub">${esc(x.nome)}${f.data ? " · prova em " + esc(fmtCurta(f.data)) : ""}</p></div><button type="button" class="close min-ic" id="rsMinIc" hidden aria-label="Minimizar" title="Minimizar: a correção continua">–</button><button type="button" class="close" data-close aria-label="Fechar">×</button></div>
     ${crit}
     <div class="res-dois">
       <label>Situação<select id="rsSit">${SITUACOES.map(s => `<option value="${s}"${s === (f.situacao || "Aguardando") ? " selected" : ""}>${s === "Aguardando" && f.data && diasAte(f.data) < 0 ? "Prova feita, aguardando resultado" : s}</option>`).join("")}</select></label>
@@ -184,11 +184,13 @@ function desenharBlocoIA() {
   const x = resAtual.x, f = resAtual.f, jb = iaJob && iaJob.id === x.id && iaJob.uid === f.uid ? iaJob : null;
   if (jb && jb.estado === "rodando") {
     const p = textoProgressoIA();
-    box.innerHTML = `<div class="ia-linha"><button type="button" class="mini-bt" disabled>📎 Caderno e rascunho do gabarito <span class="cont">${jb.nDocs}</span></button><button type="button" class="mini-bt" id="rsIAmin">⤓ Minimizar</button></div>
+    box.innerHTML = `<div class="ia-linha"><button type="button" class="mini-bt" disabled>📎 Caderno e rascunho do gabarito <span class="cont">${jb.nDocs}</span></button></div>
       <p class="note" id="rsIAst" style="margin:4px 0 0;font-size:12px">Corrigindo… ${esc(p.txt)}${jb.msg ? " · " + esc(jb.msg) : ""}</p>
       <p class="note" style="margin:2px 0 0;font-size:12px">Cada parte corrigida fica salva na hora. Se o app fechar ou a internet cair, abra a fase e toque em “Continuar”.</p>`;
-    $("rsIAmin").onclick = minimizarIA; return;
+    const mi = $("rsMinIc"); if (mi) { mi.hidden = false; mi.onclick = minimizarIA; }
+    return;
   }
+  if ($("rsMinIc")) $("rsMinIc").hidden = true;
   const salvo = lerJob(x.id, f.uid);
   if (salvo && salvo.estado === "pronto" && salvo.ia && !resAtual.refazer) { resAtual.ia = salvo.ia; return desenharBlocoIA(); }
   if (salvo && salvo.lotes && salvo.feitos.length < salvo.lotes && !resAtual.refazer) {
@@ -476,3 +478,6 @@ function fotoLeve(f) {
     img.onerror = () => falha(new Error(`não consegui abrir "${f.name}"`)); img.src = url;
   });
 }
+
+// fechar a janela da fase com a correção em andamento só minimiza (vira o selo no canto)
+document.addEventListener("DOMContentLoaded", () => { const d = $("dlgRes"); if (d) d.addEventListener("close", () => { if (iaJob && iaJob.estado === "rodando" && !iaJob.min) { iaJob.min = true; desenharSeloIA(); } }); });
