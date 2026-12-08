@@ -541,11 +541,14 @@ async function lerGabaritoBanca() {
     const pdf = /pdf/i.test(arq0.type) || /\.pdf$/i.test(arq0.name);
     const texto = pdf ? trechoDoCargo(await textoDoPdf(arq0, 60), x.cargo) : "";
     if (pdf && texto.replace(/\s/g, "").length < 50) throw new Error("o PDF não tem texto legível (parece imagem); tire um print da parte do seu cargo e junte a imagem");
-    etapa = "2 de 2 · o Gemini está extraindo as respostas do seu cargo"; mostra();
+    // gabarito em tabela simples (nº + letra): o próprio app lê, sem internet e na hora
+    const local = pdf ? gabaritoDoTexto(texto, ia.total) : null;
+    if (!local) { etapa = "2 de 2 · o Gemini está extraindo as respostas do seu cargo"; mostra(); }
     const tipoCad = (String(f.obs || "") + " " + String(x.obs || "")).match(/tipo\s*0?(\d)/i);
     const p = `${pdf ? "Texto de um" : "Imagem de um"} GABARITO de prova objetiva de concurso. Extraia o gabarito do cargo "${x.cargo || ""}"${tipoCad ? `, caderno/tipo ${tipoCad[1]}` : ", caderno/tipo 1 (ou o único, se não houver tipos)"}. Para cada questão, a letra correta; questão anulada: "X". Diga também se o gabarito é "preliminar" ou "definitivo". Responda só em JSON: {"tipo":"preliminar"|"definitivo","cargo":string,"caderno":string,"respostas":{"<número>":"A".."E" ou "X"}}${pdf ? "\n\nTEXTO:\n" + texto : ""}`;
     const op = { ms: 120000, temperatura: 0, ...(pdf ? {} : { partes: [await fotoParaParte(arq0)] }) };
-    let r; try { r = await gemini(p, op); } catch (e1) { etapa = "2 de 2 · a conexão falhou, tentando de novo"; mostra(); await new Promise(ok => setTimeout(ok, 4000)); r = await gemini(p, op); }
+    let r; if (local) r = { tipo: /definitiv/i.test(texto) ? "definitivo" : "preliminar", respostas: local };
+    else try { r = await gemini(p, op); } catch (e1) { etapa = "2 de 2 · a conexão falhou, tentando de novo"; mostra(); await new Promise(ok => setTimeout(ok, 4000)); r = await gemini(p, op); }
     const resp = {}; Object.entries(r.respostas || {}).forEach(([k, v]) => { const n = parseInt(k, 10), L = String(v || "").trim().toUpperCase().charAt(0); if (n && "ABCDEX".includes(L) && L) resp[n] = L; });
     const nums = Object.keys(resp); if (nums.length < 10) throw new Error("não encontrei o gabarito do seu cargo nesse arquivo");
     let acertos = 0; const recurso = [], anuladas = [];
@@ -568,6 +571,19 @@ async function lerGabaritoBanca() {
     desenharBlocoIA();
   } catch (e) { st.textContent = "Não consegui ler o gabarito: " + e.message + (/fetch/i.test(e.message) ? " (a conexão caiu: mantenha o app aberto na tela e tente de novo)." : "."); }
   finally { clearInterval(relogio); }
+}
+// lê "01 B 02 C …" direto do texto; se houver número repetido com letras diferentes (vários cargos) ou faltarem questões, deixa para o Gemini
+function gabaritoDoTexto(txt, total) {
+  const r = {}, re = /(?:^|[^\d])(\d{1,3})\s*[-–.:)]?\s+(ANULAD[AO]|[A-E]|X|\*)(?![A-Za-zÀ-ú])/g; let m;
+  while ((m = re.exec(txt))) {
+    const n = +m[1], L = /^[A-E]$/.test(m[2]) ? m[2] : "X";
+    if (!n || n > (total || 200)) continue;
+    if (r[n] && r[n] !== L) return null;
+    r[n] = L;
+  }
+  const tot = total || Object.keys(r).length;
+  for (let n = 1; n <= tot; n++) if (!r[n]) return null;
+  return tot >= 10 ? r : null;
 }
 // O PDF da banca traz o gabarito de todos os cargos: manda ao Gemini só os trechos do seu (mais rápido e não estoura o tempo)
 function trechoDoCargo(txt, cargo) {
