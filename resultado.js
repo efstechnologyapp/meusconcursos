@@ -534,13 +534,18 @@ function ligarBlocoGabarito() {
 async function lerGabaritoBanca() {
   const inp = $("rsGab"), arq0 = inp.files[0]; inp.value = ""; if (!arq0) return;
   const { x, f, ia } = resAtual, st = $("rsGabSt");
-  st.textContent = "Lendo o gabarito…";
+  const t0 = Date.now(); let etapa = "1 de 2 · abrindo o arquivo";
+  const mostra = () => { if (st.isConnected) st.textContent = `Lendo o gabarito… ${etapa} · ${Math.round((Date.now() - t0) / 1000)} s`; };
+  mostra(); const relogio = setInterval(mostra, 1000);
   try {
     const pdf = /pdf/i.test(arq0.type) || /\.pdf$/i.test(arq0.name);
-    const texto = pdf ? (await textoDoPdf(arq0, 60)).slice(0, 60000) : "";
+    const texto = pdf ? trechoDoCargo(await textoDoPdf(arq0, 60), x.cargo) : "";
+    if (pdf && texto.replace(/\s/g, "").length < 50) throw new Error("o PDF não tem texto legível (parece imagem); tire um print da parte do seu cargo e junte a imagem");
+    etapa = "2 de 2 · o Gemini está extraindo as respostas do seu cargo"; mostra();
     const tipoCad = (String(f.obs || "") + " " + String(x.obs || "")).match(/tipo\s*0?(\d)/i);
     const p = `${pdf ? "Texto de um" : "Imagem de um"} GABARITO de prova objetiva de concurso. Extraia o gabarito do cargo "${x.cargo || ""}"${tipoCad ? `, caderno/tipo ${tipoCad[1]}` : ", caderno/tipo 1 (ou o único, se não houver tipos)"}. Para cada questão, a letra correta; questão anulada: "X". Diga também se o gabarito é "preliminar" ou "definitivo". Responda só em JSON: {"tipo":"preliminar"|"definitivo","cargo":string,"caderno":string,"respostas":{"<número>":"A".."E" ou "X"}}${pdf ? "\n\nTEXTO:\n" + texto : ""}`;
-    const r = await gemini(p, { ms: 180000, temperatura: 0, ...(pdf ? {} : { partes: [await fotoParaParte(arq0)] }) });
+    const op = { ms: 120000, temperatura: 0, ...(pdf ? {} : { partes: [await fotoParaParte(arq0)] }) };
+    let r; try { r = await gemini(p, op); } catch (e1) { etapa = "2 de 2 · a conexão falhou, tentando de novo"; mostra(); await new Promise(ok => setTimeout(ok, 4000)); r = await gemini(p, op); }
     const resp = {}; Object.entries(r.respostas || {}).forEach(([k, v]) => { const n = parseInt(k, 10), L = String(v || "").trim().toUpperCase().charAt(0); if (n && "ABCDEX".includes(L) && L) resp[n] = L; });
     const nums = Object.keys(resp); if (nums.length < 10) throw new Error("não encontrei o gabarito do seu cargo nesse arquivo");
     let acertos = 0; const recurso = [], anuladas = [];
@@ -561,7 +566,21 @@ async function lerGabaritoBanca() {
     $("rsAc") && $("rsAc").oninput && $("rsAc").oninput();
     $("rsAvisoIA").hidden = false; $("rsAvisoIA").textContent = "Em amarelo: recalculado pelo gabarito da banca. Confira e toque em Salvar.";
     desenharBlocoIA();
-  } catch (e) { st.textContent = "Não consegui ler o gabarito: " + e.message + "."; }
+  } catch (e) { st.textContent = "Não consegui ler o gabarito: " + e.message + (/fetch/i.test(e.message) ? " (a conexão caiu: mantenha o app aberto na tela e tente de novo)." : "."); }
+  finally { clearInterval(relogio); }
+}
+// O PDF da banca traz o gabarito de todos os cargos: manda ao Gemini só os trechos do seu (mais rápido e não estoura o tempo)
+function trechoDoCargo(txt, cargo) {
+  txt = String(txt || "");
+  const sem = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const base = sem(txt), chave = sem(String(cargo || "")).split(/[^a-z]+/).filter(w => w.length > 3).sort((a, b) => b.length - a.length)[0];
+  if (!chave || base.indexOf(chave) < 0) return txt.slice(0, 20000);
+  const partes = []; let pos = 0, ult = -1;
+  while (partes.length < 4 && (pos = base.indexOf(chave, pos)) >= 0) {
+    const ini = Math.max(0, pos - 1500, ult), fim = Math.min(txt.length, pos + 6000);
+    if (fim > ini) partes.push(txt.slice(ini, fim)); ult = fim; pos = fim;
+  }
+  return partes.join("\n…\n").slice(0, 24000);
 }
 
 // ---------- correção em PDF (impressão do navegador: "Salvar como PDF") ----------
