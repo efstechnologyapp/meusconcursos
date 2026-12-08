@@ -220,12 +220,18 @@ function apagarJob(id, uid) {
   if (jb) for (let k = 0; k < (jb.nDocs || 0); k++) arq("apagar", `${id}:iadoc:${uid}:${k}`).catch(() => {});
   if (iaJob && iaJob.id === id && iaJob.uid === uid && iaJob.estado !== "rodando") { iaJob = null; desenharSeloIA(); }
 }
+// segunda leitura: só as marcações do candidato, para conferir a primeira
+function instrLeitura() {
+  return `Os arquivos são fotos do CADERNO DE QUESTÕES de uma prova objetiva com marcações feitas à mão pelo candidato e/ou do RASCUNHO DO GABARITO. NÃO resolva as questões. Só ${REGRA_MARC}
+Responda só em JSON: {"marcacoes":{"<número>":{"letra":"A".."E" ou "?","certeza":"alta"|"baixa","obs":string}}}`;
+}
+const REGRA_MARC = 'leia, com muita atenção, a letra que o candidato escolheu em cada questão que aparece nas fotos (marcação no caderno ou letra anotada no rascunho do gabarito; se os dois existirem, vale o rascunho do gabarito). Quando houver DUAS alternativas marcadas e uma delas estiver indicada com seta, círculo, "ok", visto ou outro destaque, essa indicada é a escolhida. Use "?" quando não der para saber qual foi a escolhida. Certeza "alta" só quando a marca é nítida e inequívoca; "baixa" quando a marca é fraca, fica entre duas letras, há rasura, seta, duas marcas ou a foto não está nítida naquele ponto. Em "obs", explique a dúvida em poucas palavras (ex.: "marca entre B e C").';
 function instrIA(x) {
   return `Você é professor especialista em concursos para ${x.cargo || "carreiras jurídicas"}${x.banca ? ` (banca ${x.banca})` : ""}. Os arquivos são páginas do CADERNO DE QUESTÕES de uma prova objetiva de múltipla escolha, com as marcações feitas à mão pelo candidato no próprio caderno, e/ou o RASCUNHO DO GABARITO (papel em que o candidato anotou as letras que passou para a folha de respostas).
 TAREFA 1: para cada questão cujo enunciado e alternativas aparecem COMPLETOS nestes arquivos{FAIXA}, resolva-a você mesmo, sem olhar a marcação do candidato, com base na lei e na jurisprudência mais recente do STF e do STJ. Informe a letra correta, a matéria, a confiança ("alta", "media" ou "baixa": baixa quando depender de fatos muito recentes, lei muito nova ou houver duas alternativas defensáveis) e um fundamento curto (até 120 caracteres, citando artigo, súmula ou tema quando houver).
-TAREFA 2: leia a letra que o candidato escolheu em cada questão (marcação no caderno ou letra anotada no rascunho do gabarito; se os dois existirem, vale o rascunho do gabarito). Quando houver DUAS alternativas marcadas e uma delas estiver indicada com seta, círculo, "ok", visto ou outro destaque, essa indicada é a escolhida. Use "?" só quando não der para saber qual foi a escolhida (duas marcas sem indicação, rasura ou ilegível).
+TAREFA 2: leia a letra que o candidato escolheu em cada questão (marcação no caderno ou letra anotada no rascunho do gabarito; se os dois existirem, vale o rascunho do gabarito). Quando houver DUAS alternativas marcadas e uma delas estiver indicada com seta, círculo, "ok", visto ou outro destaque, essa indicada é a escolhida. Use "?" só quando não der para saber qual foi a escolhida (duas marcas sem indicação, rasura ou ilegível). Para cada leitura, diga a certeza: "alta" só quando a marca é nítida e inequívoca; "baixa" quando a marca é fraca, fica entre duas letras, há rasura, seta, duas marcas ou a foto não está nítida naquele ponto. Em "obs", explique em poucas palavras a dúvida (ex.: "marca entre B e C").
 Seja direto: não escreva o raciocínio, só o JSON.
-Responda só em JSON: {"questoes":[{"n":número,"materia":string,"gabarito":"A"|"B"|"C"|"D"|"E","confianca":"alta"|"media"|"baixa","fundamento":string}],"marcacoes":{"<número>":"A".."E" ou "?"}}`;
+Responda só em JSON: {"questoes":[{"n":número,"materia":string,"gabarito":"A"|"B"|"C"|"D"|"E","confianca":"alta"|"media"|"baixa","fundamento":string}],"marcacoes":{"<número>":{"letra":"A".."E" ou "?","certeza":"alta"|"baixa","obs":string}}}`;
 }
 // lotes na mesma ordem sempre (para retomar): PDF em faixas de 10 questões; fotos de 3 em 3 com 1 de sobreposição
 async function montarLotes(docs, total) {
@@ -239,11 +245,34 @@ async function montarLotes(docs, total) {
 function juntarIA(jb, r) {
   for (const q of (r && r.questoes) || []) { const n = parseInt(q.n, 10), g = String(q.gabarito || "").trim().toUpperCase().charAt(0); if (!n || !g || !"ABCDE".includes(g)) continue;
     const peso = { alta: 3, media: 2, baixa: 1 }[q.confianca] || 1; if (!jb.questoes[n] || peso > jb.questoes[n].peso) jb.questoes[n] = { n, g, m: String(q.materia || "").slice(0, 40), c: q.confianca || "media", fu: String(q.fundamento || "").slice(0, 160), peso }; }
-  for (const [k, v] of Object.entries((r && r.marcacoes) || {})) { const n = parseInt(k, 10), L = String(v || "").trim().toUpperCase().charAt(0); if (n && L && "ABCDE?".includes(L) && (!jb.marc[n] || jb.marc[n] === "?")) jb.marc[n] = L; }
+  juntarMarc(jb, r, "marc");
+}
+// marcações: {"12":"B"} ou {"12":{"letra":"B","certeza":"baixa","obs":"marca entre B e C"}}
+function juntarMarc(jb, r, campo) {
+  jb[campo] = jb[campo] || {}; jb[campo + "Inf"] = jb[campo + "Inf"] || {};
+  for (const [k, v] of Object.entries((r && r.marcacoes) || {})) {
+    const n = parseInt(k, 10), o = v && typeof v === "object" ? v : { letra: v }, L = String(o.letra || "").trim().toUpperCase().charAt(0);
+    if (!n || !L || !"ABCDE?".includes(L)) continue;
+    const atual = jb[campo][n], inf = { c: o.certeza === "baixa" ? "baixa" : "alta", obs: String(o.obs || "").slice(0, 80) };
+    if (!atual || atual === "?" || (jb[campo + "Inf"][n] || {}).c === "baixa" && inf.c === "alta" && L !== "?") { jb[campo][n] = L; jb[campo + "Inf"][n] = inf; }
+  }
 }
 function resultadoDoJob(jb) {
   const nums = Object.keys(jb.questoes).map(Number).sort((a, b) => a - b);
-  const ia = calcularIA({ quando: new Date().toISOString(), total: jb.total || nums.length, questoes: nums.map(n => ({ n, s: jb.marc[n] || "", g: jb.questoes[n].g, m: jb.questoes[n].m, c: jb.questoes[n].c, fu: jb.questoes[n].fu })) });
+  const duv = [];
+  const questoes = nums.map(n => {
+    const a = jb.marc[n] || "", b = (jb.marc2 || {})[n] || "", ia1 = (jb.marcInf || {})[n] || {}, ia2 = (jb.marc2Inf || {})[n] || {};
+    const temSegunda = !!jb.lotes2;
+    let s = a && a !== "?" ? a : b && b !== "?" ? b : "", motivo = "";
+    if (!a && !b) motivo = "marcação não encontrada nas fotos";
+    else if (a === "?" || (!a && b === "?")) motivo = ia1.obs || ia2.obs || "duas marcas ou rasura, sem indicação clara";
+    else if (temSegunda && b && b !== "?" && a !== b) motivo = `as duas leituras discordam: ${a} ou ${b}`;
+    else if (temSegunda && b === "?") motivo = ia2.obs || "a segunda leitura ficou em dúvida";
+    else if (ia1.c === "baixa" || ia2.c === "baixa") motivo = ia1.obs || ia2.obs || "leitura duvidosa";
+    if (motivo) duv.push(n);
+    return { n, s, g: jb.questoes[n].g, m: jb.questoes[n].m, c: jb.questoes[n].c, fu: jb.questoes[n].fu, ...(motivo ? { motivo } : {}) };
+  });
+  const ia = calcularIA({ quando: new Date().toISOString(), total: jb.total || nums.length, questoes, duvidaMarc: duv });
   if (jb.total) { const tem = new Set(nums); ia.faltando = []; for (let n = 1; n <= jb.total; n++) if (!tem.has(n)) ia.faltando.push(n); }
   return ia;
 }
@@ -286,6 +315,19 @@ async function corrigirComIA(continuar) {
     if (!iaJob.feitos.length) throw new Error(ultimoErro || "a IA não respondeu");
     if (iaJob.feitos.length < iaJob.lotes) throw new Error(`${iaJob.lotes - iaJob.feitos.length} parte(s) não responderam (${ultimoErro})`);
     if (!Object.keys(iaJob.questoes).length) throw new Error("não encontrei questões nos arquivos");
+    const fotos = docs.filter(d => !(/pdf/i.test(d.type) || /\.pdf$/i.test(d.name)));
+    if (fotos.length) {
+      const partes = await Promise.all(fotos.map(fotoLeve)), l2 = [];
+      for (let k = 0; k < partes.length; k += 4) l2.push(partes.slice(k, k + 4));
+      iaJob.lotes2 = l2.length; iaJob.feitos2 = iaJob.feitos2 || [];
+      for (let k = 0; k < l2.length; k++) {
+        if (iaJob.feitos2.includes(k)) continue;
+        iaJob.atual2 = k; iaJob.msg = `conferindo suas marcações · ${k + 1} de ${l2.length}`; atualizarProgressoIA();
+        try { juntarMarc(iaJob, await gemini(instrLeitura(), { partes: l2[k], ms: 120000, temperatura: 0 }), "marc2"); iaJob.feitos2.push(k); gravarJob(iaJob); }
+        catch (e) { try { juntarMarc(iaJob, await gemini(instrLeitura(), { partes: l2[k], ms: 120000, temperatura: 0 }), "marc2"); iaJob.feitos2.push(k); gravarJob(iaJob); } catch (e2) { /* sem a conferência desta parte, vale a primeira leitura */ } }
+      }
+      iaJob.msg = "";
+    }
     iaJob.ia = resultadoDoJob(iaJob);
     iaJob.faltaramPartes = iaJob.lotes - iaJob.feitos.length;
     iaJob.estado = "pronto"; gravarJob(iaJob);
@@ -373,7 +415,8 @@ function verCorrecaoIA(x, f, ia, podeUsar, gab) {
       <div>${m !== null ? (pct >= m ? `<span class="chip ok">✓ atinge a nota mínima (${fmtNum(m)}%)</span>` : `<span class="chip warn">abaixo da nota mínima (${fmtNum(m)}%)</span>`) : ""}${margem !== null && Math.abs(margem) <= 3 ? ` <span class="chip warn">${margem >= 0 ? `margem de ${margem} ponto${margem === 1 ? "" : "s"}` : `falta${-margem > 1 ? "m" : ""} ${-margem} ponto${-margem > 1 ? "s" : ""}`}</span>` : ""}</div>
       <p class="note">Estimativa da IA. Vale conferir quando sair o gabarito preliminar da banca.</p></div>
     ${(ia.faltando || []).length ? `<div class="note crit"><div><b>Questões não corrigidas:</b> ${ia.faltando.length > 12 ? ia.faltando.length + " questões" : ia.faltando.join(", ")}. A IA não conseguiu ler essas questões nas fotos; a nota acima não conta com elas. Use “Corrigir de novo” com fotos mais nítidas dessas páginas.</div></div>` : ""}
-    ${ia.duvidaMarc.length ? `<div><h4>Marcações a confirmar</h4><p class="note">O Gemini não conseguiu ler com certeza. Informe a letra que você marcou:</p><div class="ia-marc">${ia.duvidaMarc.map(n => `<label><b>${n}</b><select data-iamarc="${n}"><option value="">—</option>${"ABCDE".split("").map(L => `<option${(ia.questoes.find(q => q.n === n) || {}).s === L ? " selected" : ""}>${L}</option>`).join("")}</select></label>`).join("")}</div></div>` : ""}
+    ${ia.duvidaMarc.length ? `<div class="ia-conf"><h4>Confirme suas respostas <span class="note">(${ia.duvidaMarc.filter(n => !(ia.questoes.find(q => q.n === n) || {}).ok).length} de ${ia.duvidaMarc.length} pendentes)</span></h4><p class="note">A leitura das fotos ficou em dúvida nestas questões. Escolha a letra que você marcou; a nota é recalculada na hora.</p>
+      ${ia.duvidaMarc.map(n => { const q = ia.questoes.find(z => z.n === n) || {}; return `<div class="ia-conf-l${q.ok ? " ok" : ""}"><div><b>Questão ${n}</b><br><span class="note">${esc(q.ok ? `✓ confirmada por você: ${q.s}` : q.motivo || "leitura duvidosa")}</span></div><div class="ia-letras">${"ABCDE".split("").map(L => `<button type="button" data-iaconf="${n}" data-l="${L}" class="${q.ok && q.s === L ? "sel" : ""}">${L}</button>`).join("")}</div></div>`; }).join("")}</div>` : ""}
     ${ia.conferir.length ? `<div><h4>Questões para conferir (confiança baixa)</h4>${ia.questoes.filter(q => ia.conferir.includes(q.n)).map(qHTML).join("")}</div>` : ""}
     <div><h4>Por matéria</h4><table class="ia-tab">${ia.materias.map(r => `<tr><td>${esc(r.m)}</td><td>${r.a} / ${r.n}</td></tr>`).join("")}</table></div>
     <div><h4>Suas respostas × Gemini <span class="note">(${erradas.length} diferentes)</span></h4>${erradas.map(qHTML).join("") || `<p class="note">Nenhuma diferença.</p>`}
@@ -381,9 +424,13 @@ function verCorrecaoIA(x, f, ia, podeUsar, gab) {
     ${gab ? `<div><h4>Gabarito ${gab.tipo} da banca</h4><p class="note" style="color:var(--ink)"><b>${gab.acertos} acertos</b>${gab.recurso.length ? ` · recurso sugerido: ${gab.recurso.join(", ")}` : " · nenhum recurso sugerido"}${gab.anuladas.length ? ` · anuladas: ${gab.anuladas.join(", ")}` : ""}</p></div>` : ""}
     <div class="actions" style="justify-content:space-between"><button type="button" class="mini-bt" id="iaPdf">📄 Baixar correção (PDF)</button><span style="display:flex;gap:8px">${podeUsar ? `<button type="button" id="iaFechar">Voltar</button><button type="button" class="primary" id="iaUsar">Usar este resultado</button>` : `<button type="button" data-close>Fechar</button>`}</span></div>`;
   $("iaPdf").onclick = () => imprimirCorrecao(x, f, ia, gab);
-  $("iaConteudo").querySelectorAll("[data-iamarc]").forEach(sel => sel.onchange = () => {
-    const q = ia.questoes.find(z => z.n === +sel.dataset.iamarc); if (q) q.s = sel.value || "?";
-    calcularIA(ia); verCorrecaoIA(x, f, ia, podeUsar);
+  $("iaConteudo").querySelectorAll("[data-iaconf]").forEach(bt => bt.onclick = () => {
+    const q = ia.questoes.find(z => z.n === +bt.dataset.iaconf); if (!q) return;
+    q.s = bt.dataset.l; q.ok = 1;
+    calcularIA(ia);
+    if (iaJob && iaJob.ia === ia) gravarJob(iaJob);   // a confirmação não se perde se o app fechar
+    const y = $("iaConteudo").closest(".dlg") || $("iaConteudo"), topo = y.scrollTop;
+    verCorrecaoIA(x, f, ia, podeUsar); y.scrollTop = topo;
   });
   if (podeUsar) {
     $("iaFechar").onclick = () => { $("dlgIA").close(); desenharBlocoIA(); };

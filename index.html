@@ -576,6 +576,10 @@ fieldset{border:none;padding:0;margin:0;display:contents}
 #resConteudo,#iaConteudo{display:flex;flex-direction:column;gap:12px}
 .ia-selo{position:fixed;right:14px;bottom:14px;z-index:900;background:#14213d;color:#fff;border-radius:16px;padding:12px 14px;width:340px;max-width:calc(100vw - 28px);box-shadow:0 10px 30px rgba(0,0,0,.25);font-size:13px}.ia-selo.ok{background:#1a5c3c}.ia-selo.warn{background:#7a4f12}.ia-selo .r{display:flex;justify-content:space-between;align-items:center;gap:8px}.ia-selo .r+.r{margin-top:4px}.ia-selo .bar{height:6px;border-radius:99px;background:rgba(255,255,255,.18);margin:8px 0}.ia-selo .bar i{display:block;height:100%;background:#ffd23f;border-radius:99px}.ia-selo button{background:none;border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:8px;padding:3px 10px;font:inherit;font-size:12px;cursor:pointer}.ia-selo small{color:#d4d7de}
 .close.min-ic{font-size:26px;line-height:1;margin-right:4px}
+.ia-conf{border:1px solid #e0b400;background:#fffaf0;border-radius:12px;padding:10px 12px}.ia-conf h4{margin-top:0}
+.ia-conf-l{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}.ia-conf-l .note{font-size:12px}
+.ia-letras{display:flex;gap:4px;flex-shrink:0}.ia-letras button{width:32px;height:32px;border-radius:50%;border:1px solid var(--line);background:#fff;font:inherit;font-weight:700;color:var(--ink);cursor:pointer}.ia-letras button.sel{background:var(--ink);color:#fff;border-color:var(--ink)}
+.ia-conf-l.ok .note{color:var(--ok)}
 .res-bts{display:flex;gap:8px;flex-wrap:wrap}
 .ia-linha{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .mini-bt{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
@@ -2066,7 +2070,7 @@ iniciarLogin();
 setInterval(render, 60*60*1000); // atualiza a contagem se o app ficar aberto
 
 // Atualização do app: sempre confere se há versão nova (sem usar o cache do navegador) e recarrega sozinho
-const APP_VERSAO=147;
+const APP_VERSAO=148;
 $("versaoApp").textContent="versão "+APP_VERSAO;
 if("serviceWorker" in navigator && location.protocol.startsWith("http")){
   navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(reg=>{
