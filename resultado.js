@@ -202,11 +202,12 @@ function desenharBlocoIA() {
     return;
   }
   box.innerHTML = `<div class="ia-linha"><button type="button" class="mini-bt" id="rsDocsBt">📎 Caderno e rascunho do gabarito${n ? ` <span class="cont">${n}</span>` : ""}</button><input type="file" id="rsDocs" accept="image/*,application/pdf" multiple hidden>
-      <button type="button" class="mini-ia" id="rsIAcorrigir"${n ? "" : " disabled"}>✨ Corrigir com o Gemini</button></div>
-    <p class="note" id="rsIAst" style="margin:4px 0 0;font-size:12px">${jb && jb.estado === "erro" && jb.msg ? esc(jb.msg) : "Fotos ou PDF · a correção leva de 5 a 8 minutos."}</p>`;
+      <button type="button" class="mini-ia${n ? "" : " vazio"}" id="rsIAcorrigir">✨ Corrigir com o Gemini</button></div>
+    <p class="note" id="rsIAst" style="margin:4px 0 0;font-size:12px">${jb && jb.estado === "erro" && jb.msg ? esc(jb.msg) : n ? `${n} arquivo${n > 1 ? "s" : ""} pronto${n > 1 ? "s" : ""} · toque em “Corrigir com o Gemini” (leva de 5 a 8 minutos).` : resAtual.refazer ? "Para corrigir de novo, junte outra vez as fotos (ou o PDF) do caderno: as da correção anterior foram apagadas quando você salvou o resultado." : "Primeiro, junte as fotos (ou o PDF) do caderno com as suas marcações em “Caderno e rascunho do gabarito”; depois toque em “Corrigir com o Gemini”."}</p>`;
   $("rsDocsBt").onclick = () => $("rsDocs").click();
   $("rsDocs").onchange = () => { resAtual.docs.push(...$("rsDocs").files); desenharBlocoIA(); };
-  $("rsIAcorrigir").onclick = () => corrigirComIA(false);
+  // sem arquivos, o botão explica o que fazer e já abre a escolha das fotos
+  $("rsIAcorrigir").onclick = () => { if (!resAtual.docs.length) { $("rsIAst").innerHTML = "<b>Faltam as fotos.</b> Escolha as fotos (ou o PDF) do caderno com as suas marcações e toque de novo em “Corrigir com o Gemini”."; $("rsDocs").click(); return; } corrigirComIA(false); };
 }
 // ---------- correção pela IA como tarefa: continua minimizada e retoma depois de qualquer falha ----------
 // Cada parte corrigida é gravada na hora (localStorage) e as fotos ficam guardadas no aparelho (IndexedDB).
