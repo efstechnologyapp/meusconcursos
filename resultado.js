@@ -192,6 +192,17 @@ function desenharBlocoIA() {
     $("rsIArecom").onclick = () => { apagarJob(x.id, f.uid); if (iaJob && iaJob.id === x.id && iaJob.uid === f.uid) { iaJob = null; desenharSeloIA(); } desenharBlocoIA(); };
     return;
   }
+  const rem = andamentoRemoto(f);
+  if (rem && rem.estado !== "pronto" && !resAtual.refazer) {
+    const quando = rem.min < 1 ? "agora há pouco" : `há ${rem.min} min`;
+    box.innerHTML = `<div class="ia-ok"><div><b>${rem.onde === "celular" ? "📱" : "💻"} Correção ${rem.estado === "erro" ? "parada" : "em andamento"} no ${esc(rem.onde)}</b> <span class="note">· ${rem.feitos} de ${rem.n || "?"} partes · atualizado ${quando}</span></div>
+      <p class="note" style="margin:0;font-size:12px">${rem.estado === "erro" ? `Abra esta fase no ${esc(rem.onde)} e toque em “Continuar de onde parou”: as fotos e as partes já corrigidas estão lá.` : `As fotos e a correção ficam no ${esc(rem.onde)}. Quando terminar e você salvar lá, o resultado aparece aqui sozinho.`}</p></div>`;
+    return;
+  }
+  if (rem && rem.estado === "pronto" && !resAtual.refazer) {
+    box.innerHTML = `<div class="ia-ok"><div><b>${rem.onde === "celular" ? "📱" : "💻"} Correção pronta no ${esc(rem.onde)}</b></div><p class="note" style="margin:0;font-size:12px">Abra esta fase no ${esc(rem.onde)} para conferir e salvar o resultado; depois ele aparece aqui.</p></div>`;
+    return;
+  }
   const ia = resAtual.ia;
   if (ia && !resAtual.refazer) {
     const conf = (ia.conferir || []).length, m = minimoPct(resAtual.f), pct = ia.total ? Math.round(ia.acertos / ia.total * 1000) / 10 : null;
@@ -217,9 +228,37 @@ function desenharBlocoIA() {
 let iaJob = null;
 const chaveJob = (id, uid) => `mc-iajob:${(usuarioAtual && usuarioAtual.email) || ""}:${id}:${uid}`;
 function lerJob(id, uid) { try { return JSON.parse(localStorage.getItem(chaveJob(id, uid)) || "null"); } catch (e) { return null; } }
-function gravarJob(jb) { try { const { t0, sessao, ...resto } = jb; localStorage.setItem(chaveJob(jb.id, jb.uid), JSON.stringify(resto)); } catch (e) {} }
+function gravarJob(jb) { try { const { t0, sessao, ...resto } = jb; localStorage.setItem(chaveJob(jb.id, jb.uid), JSON.stringify(resto)); } catch (e) {} try { publicarAndamento(jb); } catch (e) {} }
+// ---------- andamento visível nos outros aparelhos (vai junto com o concurso na sincronização) ----------
+// Só o resumo (parte X de Y, situação e hora); fotos e respostas ficam no aparelho que está corrigindo.
+const ID_APARELHO = (() => { try { let a = localStorage.getItem("mc-aparelho-id"); if (!a) { a = Math.random().toString(36).slice(2, 10); localStorage.setItem("mc-aparelho-id", a); } return a; } catch (e) { return "x"; } })();
+const NOME_APARELHO = /Android|iPhone|iPad|Mobi/i.test(navigator.userAgent) ? "celular" : "computador";
+function faseDoJob(id, uid) { const x = itens.find(z => z.id === id); const f = x && (x.fases || []).find(z => z.uid === uid); return f ? { x, f } : null; }
+function publicarAndamento(jb) {
+  const a = faseDoJob(jb.id, jb.uid); if (!a) return;
+  const estado = jb.estado === "pronto" || jb.estado === "erro" ? jb.estado : "rodando";
+  const n = (jb.lotes || 0), feitos = (jb.feitos || []).length, ant = a.f.iaAnd;
+  if (ant && ant.aparelho === ID_APARELHO && ant.estado === estado && ant.feitos === feitos && ant.n === n) return;
+  a.f.iaAnd = { aparelho: ID_APARELHO, onde: NOME_APARELHO, estado, feitos, n, quando: new Date().toISOString() };
+  a.x.atualizado = new Date().toISOString(); salvar();
+}
+function limparAndamento(id, uid) {
+  const a = faseDoJob(id, uid); if (!a || !a.f.iaAnd || a.f.iaAnd.aparelho !== ID_APARELHO) return;
+  delete a.f.iaAnd; a.x.atualizado = new Date().toISOString(); salvar();
+}
+// correção feita em outro aparelho (a parada há mais de 10 min sem notícia conta como interrompida)
+function andamentoRemoto(f) {
+  const r = f && f.iaAnd; if (!r || r.aparelho === ID_APARELHO) return null;
+  const velho = Date.now() - new Date(r.quando).getTime() > 10 * 60000;
+  return Object.assign({}, r, { estado: r.estado === "rodando" && velho ? "erro" : r.estado, min: Math.max(0, Math.round((Date.now() - new Date(r.quando).getTime()) / 60000)) });
+}
+function primeiroRemoto() {
+  for (const x of (typeof itens !== "undefined" ? itens : [])) for (const [i, f] of (x.fases || []).entries()) { const r = andamentoRemoto(f); if (r) return { x, i, f, r }; }
+  return null;
+}
 function apagarJob(id, uid) {
   const jb = lerJob(id, uid); try { localStorage.removeItem(chaveJob(id, uid)); } catch (e) {}
+  try { limparAndamento(id, uid); } catch (e) {}
   if (jb) for (let k = 0; k < (jb.nDocs || 0); k++) arq("apagar", `${id}:iadoc:${uid}:${k}`).catch(() => {});
   if (iaJob && iaJob.id === id && iaJob.uid === uid && iaJob.estado !== "rodando") { iaJob = null; desenharSeloIA(); }
 }
@@ -368,7 +407,17 @@ function reabrirIA() {
 function desenharSeloIA() {
   let el = $("iaSelo");
   const jb = iaJob;
-  if (!jb || !jb.min) { if (el) el.remove(); return; }
+  if (!jb || !jb.min) {
+    const rm = !jb && primeiroRemoto();
+    if (!rm) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement("div"); el.id = "iaSelo"; document.body.appendChild(el); }
+    const r = rm.r, ond = `${esc(siglaCurta(rm.x.nome))} · ${esc(String(rm.f.nome || "").replace(/\s*[–-].*$/, ""))}`;
+    const tit = r.estado === "pronto" ? `✓ Correção pronta no ${esc(r.onde)}` : r.estado === "erro" ? `Correção parada no ${esc(r.onde)}` : `${r.onde === "celular" ? "📱" : "💻"} Corrigindo no ${esc(r.onde)}`;
+    el.className = "ia-selo" + (r.estado === "pronto" ? " ok" : r.estado === "erro" ? " warn" : "");
+    el.innerHTML = `<div class="r"><b>${tit}</b><button type="button" data-iaselo>abrir</button></div><div class="r"><small>${ond}</small><small>${r.n ? `${r.feitos} de ${r.n} partes` : "preparando…"}</small></div>`;
+    el.querySelector("[data-iaselo]").onclick = () => { $("dlgVer").open && $("dlgVer").close(); abrirResultadoFase(rm.x.id, rm.i); };
+    return;
+  }
   if (!el) { el = document.createElement("div"); el.id = "iaSelo"; document.body.appendChild(el); }
   const onde = `${esc(siglaCurta(jb.nome))} · ${esc(String(jb.fase).replace(/\s*[–-].*$/, ""))}`;
   if (jb.estado === "pronto") {

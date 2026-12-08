@@ -1086,6 +1086,7 @@ function cardHTML(x){
 }
 
 function render(){
+  setTimeout(()=>{ if(typeof desenharSeloIA==="function") desenharSeloIA(); },0);   // selo de correção feita em outro aparelho
   const ativos=[], fim=[];
   for(const x of itens) (andamento(x).ativo?ativos:fim).push(x);
   const chave=x=>{ const a=andamento(x); return a.prox? a.prox.f.data : "9999"; };
@@ -2070,7 +2071,7 @@ iniciarLogin();
 setInterval(render, 60*60*1000); // atualiza a contagem se o app ficar aberto
 
 // Atualização do app: sempre confere se há versão nova (sem usar o cache do navegador) e recarrega sozinho
-const APP_VERSAO=151;
+const APP_VERSAO=152;
 $("versaoApp").textContent="versão "+APP_VERSAO;
 if("serviceWorker" in navigator && location.protocol.startsWith("http")){
   navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(reg=>{
