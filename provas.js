@@ -131,7 +131,7 @@ async function lerQuestoesFaltantes(it, so) {
   const faltam = so ? [so] : sim.qs.map((q, k) => q ? 0 : k + 1).filter(Boolean);
   for (const n of faltam) {
     if (!sim || sim.it.id !== it.id) return;
-    sim.lendoQ[n] = true; delete sim.falhouQ[n]; if (estudoAba === "provas") desenharEstudo("provas");
+    sim.lendoQ[n] = Date.now(); delete sim.falhouQ[n]; if (estudoAba === "provas") desenharEstudo("provas");
     let g = null;
     try { g = await extrairLote(it, n, n); } catch (e) { console.warn("questão", n, e); }
     if (!sim || sim.it.id !== it.id) return;
@@ -155,7 +155,7 @@ async function completarProva(it) {
       let de = 0; for (let n = 1; n <= g.total; n++) if (!tem.has(n) && !desistiu.has(n)) { de = n; break; }
       if (!de) break;
       const ate = Math.min(g.total, de + LOTE - 1);
-      if (sim && sim.it.id === it.id) { sim.lendoFaixa = `${de} a ${ate}`; if (estudoAba === "provas") desenharEstudo("provas"); }
+      if (sim && sim.it.id === it.id) { sim.lendoFaixa = `${de} a ${ate}`; sim.tFaixa = Date.now(); if (estudoAba === "provas") desenharEstudo("provas"); }
       let novo = null;
       for (let t = 0; t < 2 && !novo; t++) { try { novo = await extrairLote(it, de, ate); } catch (e) { console.warn("lote", de, ate, e); await espera(3000); } }
       if (novo) { g = novo; atualiza(g); }
@@ -444,8 +444,9 @@ function htmlEsperaLeitura(txt, peca) {
 }
 const fmtEspera = ms => { const s = Math.floor(ms / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`; };
 setInterval(() => {
-  const el = document.getElementById("provRelogio"); if (!el || !sim || !sim.t0) return;
-  const ms = Date.now() - sim.t0; el.textContent = fmtEspera(ms);
+  const el = document.getElementById("provRelogio"); if (!el || !sim) return;
+  const t0 = +el.dataset.t0 || sim.t0; if (!t0) return;
+  const ms = Date.now() - t0; el.textContent = fmtEspera(ms);
   const d = document.getElementById("provDemora"); if (d && ms > 75000) d.hidden = false;
 }, 1000);
 function htmlSimulado() {
@@ -466,9 +467,11 @@ function htmlSimulado() {
       const n = s.i + 1;
       // objetiva: se a leitura em segundo plano já parou e a questão não veio, lê esta questão agora
       if (s.it.tipo === "objetiva" && !completando[s.it.id] && !(s.lendoQ || {})[n] && !(s.falhouQ || {})[n]) setTimeout(() => lerQuestoesFaltantes(s.it, n), 0);
-      if (s.it.tipo === "objetiva" && completando[s.it.id] && s.lendoFaixa && !(s.falhouQ || {})[n]) return topo + cab + `<p class="note est-gerando">A IA está lendo as questões ${esc(s.lendoFaixa)} da prova…</p><div class="actions prov-acoes"><button type="button" id="provAnt"${s.i ? "" : " disabled"}>‹ Anterior</button><button type="button" id="provProx">Pular ›</button></div>`;
+      if (s.it.tipo === "objetiva" && completando[s.it.id] && s.lendoFaixa && !(s.falhouQ || {})[n]) return topo + cab + `<div class="espera-ia"><p class="note est-gerando">A IA está lendo as questões ${esc(s.lendoFaixa)} da prova… <b id="provRelogio" data-t0="${s.tFaixa || Date.now()}">${fmtEspera(Date.now() - (s.tFaixa || Date.now()))}</b></p>
+      <p class="note" id="provDemora"${Date.now() - (s.tFaixa || Date.now()) > 75000 ? "" : " hidden"}>Está demorando mais que o normal: o Gemini deve estar sobrecarregado e o servidor do app está tentando outros modelos. Se esta parte falhar, o app tenta de novo em partes menores.</p>
+      <p class="note">Cada parte de 15 questões costuma levar de 30 s a 2 minutos. Você pode voltar às questões já lidas ou pular esta.</p></div><div class="actions prov-acoes"><button type="button" id="provAnt"${s.i ? "" : " disabled"}>‹ Anterior</button><button type="button" id="provProx">Pular ›</button></div>`;
       if ((s.falhouQ || {})[n]) return topo + cab + `<p class="note">A IA não conseguiu ler a questão ${n} desta prova.</p><div class="actions" style="justify-content:flex-start"><button type="button" class="primary" data-provlerq="${n}">Tentar ler de novo</button><button type="button" data-provir="${s.i + 1}">Pular</button></div>`;
-      return topo + cab + `<p class="note est-gerando">${(s.lendoQ || {})[n] ? `A IA está lendo a questão ${n} da prova… (até 1 minuto)` : "Esta questão ainda não foi lida: aguarde, a IA vai lê-la em seguida…"}</p><div class="actions prov-acoes"><button type="button" id="provAnt"${s.i ? "" : " disabled"}>‹ Anterior</button><button type="button" id="provProx">Pular ›</button></div>`;
+      return topo + cab + `<p class="note est-gerando">${(s.lendoQ || {})[n] ? `A IA está lendo a questão ${n} da prova… <b id="provRelogio" data-t0="${s.lendoQ[n]}">${fmtEspera(Date.now() - s.lendoQ[n])}</b>` : "Esta questão ainda não foi lida: aguarde, a IA vai lê-la em seguida…"}</p><div class="actions prov-acoes"><button type="button" id="provAnt"${s.i ? "" : " disabled"}>‹ Anterior</button><button type="button" id="provProx">Pular ›</button></div>`;
     }
     return topo + cab + `<p class="note est-gerando">${s.novas ? "Criando questão inédita com a IA Gemini…" : "Carregando as próximas questões da prova…"}</p>`;
   }
