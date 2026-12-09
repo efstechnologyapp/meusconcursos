@@ -181,18 +181,22 @@ async function completarProva(it) {
 let envio = { aberto: false, enviando: false, msg: "" };
 function htmlEnvio(tipoPadrao) {
   const cargos = CARGOS;
-  const fc = (tipoPadrao === "peca" ? lerProv("filtroPeca", {}) : lerProv("filtro", {})).cargo || "";
+  const c = envio.campos || {};
+  if (c.envTipo) tipoPadrao = c.envTipo;
+  const fc = c.envCargo || (tipoPadrao === "peca" ? lerProv("filtroPeca", {}) : lerProv("filtro", {})).cargo || "";
+  const val = k => c[k] ? ` value="${esc(c[k])}"` : "";
+  const arqEsc = f => f ? `<span class="note env-esc">Escolhido: <b>${esc(f.name)}</b></span>` : "";
   return `<details class="est-det env-box" id="envBox"${envio.aberto ? " open" : ""}><summary>+ Enviar prova para o Drive</summary>
     <div class="env-grid">
       <label>Tipo<select id="envTipo">${[["objetiva", "Prova objetiva"], ["subjetiva", "Prova subjetiva"], ["peca", "Peça prática"]].map(([k, n]) => `<option value="${k}"${k === tipoPadrao ? " selected" : ""}>${n}</option>`).join("")}</select></label>
       <label>Cargo<select id="envCargo">${cargos.map(c => `<option${c === fc ? " selected" : ""}>${c}</option>`).join("")}</select></label>
-      <label>Órgão (sigla)<input id="envOrgao" placeholder="ex.: PCBA" autocapitalize="characters"></label>
-      <label>Ano<input id="envAno" inputmode="numeric" maxlength="4" placeholder="ex.: 2022"></label>
-      <label>Banca<input id="envBanca" placeholder="ex.: IBFC" list="dlBancas"><datalist id="dlBancas">${["Cebraspe", "FGV", "Vunesp", "FCC", "IBFC", "Consulplan", "Instituto AOCP", "Fumarc", "Nucepe", "Ibade", "Idecan", "Instituto Acesso"].map(b => `<option value="${b}">`).join("")}</datalist></label>
-      <label><span id="envParteRot">${rotParte(tipoPadrao)}</span><input id="envParte" placeholder="${tipoPadrao === "peca" ? "ex.: sentença cível" : "ex.: conhecimentos gerais"}" list="dlQualPeca"><datalist id="dlQualPeca">${QUAIS_PECAS.map(x => `<option value="${x}">`).join("")}</datalist></label>
+      <label>Órgão (sigla)<input id="envOrgao" placeholder="ex.: PCBA" autocapitalize="characters"${val("envOrgao")}></label>
+      <label>Ano<input id="envAno" inputmode="numeric" maxlength="4" placeholder="ex.: 2022"${val("envAno")}></label>
+      <label>Banca<input id="envBanca" placeholder="ex.: IBFC" list="dlBancas"${val("envBanca")}><datalist id="dlBancas">${["Cebraspe", "FGV", "Vunesp", "FCC", "IBFC", "Consulplan", "Instituto AOCP", "Fumarc", "Nucepe", "Ibade", "Idecan", "Instituto Acesso"].map(b => `<option value="${b}">`).join("")}</datalist></label>
+      <label><span id="envParteRot">${rotParte(tipoPadrao)}</span><input id="envParte" placeholder="${tipoPadrao === "peca" ? "ex.: sentença cível" : "ex.: conhecimentos gerais"}" list="dlQualPeca"${val("envParte")}><datalist id="dlQualPeca">${QUAIS_PECAS.map(x => `<option value="${x}">`).join("")}</datalist></label>
       <p class="note env-l2" id="envPrev">${previaEnvio(tipoPadrao)}</p>
-      <label class="env-l2">Arquivo da prova<input id="envProva" type="file" accept="application/pdf,.pdf,.doc,.docx,image/*"></label>
-      <label class="env-l2">Gabarito / espelho / padrão de resposta <span class="note">(opcional)</span><input id="envGab" type="file" accept="application/pdf,.pdf,.doc,.docx,image/*"></label>
+      <label class="env-l2">Arquivo da prova<input id="envProva" type="file" accept="application/pdf,.pdf,.doc,.docx,image/*">${arqEsc(envio.fp)}</label>
+      <label class="env-l2">Gabarito / espelho / padrão de resposta <span class="note">(opcional)</span><input id="envGab" type="file" accept="application/pdf,.pdf,.doc,.docx,image/*">${arqEsc(envio.fg)}</label>
     </div>
     <p class="note">Os arquivos vão para <b>Provas Jurídicas / tipo / cargo</b> já com o nome no padrão, e o app forma o par prova + gabarito sozinho. Até uns 15 MB por arquivo.</p>
     <div class="actions" style="justify-content:flex-start"><button type="button" class="primary" id="envEnviar" ${envio.enviando ? "disabled" : ""}>${envio.enviando ? "Enviando…" : "Enviar para o Drive"}</button><span class="note" id="envMsg">${esc(envio.msg)}</span></div>
@@ -210,16 +214,23 @@ function nomesEnvio(tipo) {
   return { prova: `${base} - ${PAPEL[tipo][0]}${pt}`, gab: `${base} - ${PAPEL[tipo][1]}${pt}` };
 }
 function previaEnvio(tipo) { const n = $("envOrgao") && nomesEnvio(tipo); return n ? `Nome no Drive: <b>${esc(n.prova)}</b> e <b>${esc(n.gab)}</b>` : "Preencha órgão, ano e banca: o app monta o nome no padrão (ex.: PCBA/2022 - IBFC - prova objetiva)."; }
+// o formulário de envio sobrevive aos redesenhos da tela (a lista de provas atualiza sozinha em segundo plano)
+document.addEventListener("input", e => { if (/^env(Tipo|Cargo|Orgao|Ano|Banca|Parte)$/.test(e.target.id)) { (envio.campos = envio.campos || {})[e.target.id] = e.target.value; envio.aberto = true; } });
+document.addEventListener("change", e => {
+  if (/^env(Tipo|Cargo)$/.test(e.target.id)) { (envio.campos = envio.campos || {})[e.target.id] = e.target.value; envio.aberto = true; }
+  if (e.target.id === "envProva" || e.target.id === "envGab") { const f = e.target.files[0]; if (f) { envio[e.target.id === "envProva" ? "fp" : "fg"] = f; envio.aberto = true; } }
+});
 document.addEventListener("input", e => { if (/^env(Orgao|Ano|Banca|Parte)$/.test(e.target.id)) { const p = $("envPrev"); if (p) p.innerHTML = previaEnvio($("envTipo").value); } });
 document.addEventListener("change", e => { if (e.target.id === "envTipo") { const p = $("envPrev"); if (p) p.innerHTML = previaEnvio(e.target.value); const r = $("envParteRot"); if (r) r.innerHTML = rotParte(e.target.value); if ($("envParte")) $("envParte").placeholder = e.target.value === "peca" ? "ex.: sentença cível" : "ex.: conhecimentos gerais"; } });
 const lerBase64 = f => new Promise((ok, falha) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = falha; r.readAsDataURL(f); });
 async function enviarParaDrive() {
-  const tipo = $("envTipo").value, cargo = $("envCargo").value, nomes = nomesEnvio(tipo), fp = $("envProva").files[0], fg = $("envGab").files[0];
+  const tipo = $("envTipo").value, cargo = $("envCargo").value, nomes = nomesEnvio(tipo), fp = $("envProva").files[0] || envio.fp, fg = $("envGab").files[0] || envio.fg;
   const msg = t => { envio.msg = t; const el = $("envMsg"); if (el) el.textContent = t; };
   if (!nomes || !$("envAno").value.trim() || !$("envBanca").value.trim()) return msg("Informe órgão, ano e banca.");
   if (!fp) return msg("Escolha o arquivo da prova.");
   const igual = ((repo && repo.itens) || []).find(i => i.tipo === tipo && cargoPadrao(i.pastaCargo || i.cargo) === cargoPadrao(cargo) && i.nome.toLowerCase() === nomes.prova.toLowerCase());
-  if (igual) { if ($("envParte")) $("envParte").focus(); return msg(tipo === "peca" ? `Já existe "${igual.nome}". Diga qual é esta peça (ex.: sentença criminal) para não substituir a outra.` : `Já existe "${igual.nome}". Se for outra parte da prova, preencha "Parte"; se for a mesma, ela será substituída — apague-a antes no Drive.`); }
+  if (igual && tipo !== "peca" && confirm(`Já existe "${igual.nome}" no repositório.\n\nSubstituir pelo arquivo novo? O antigo vai para a lixeira do Drive e as questões são lidas de novo a partir do arquivo novo.`)) { /* segue: o servidor substitui o arquivo de mesmo nome */ }
+  else if (igual) { if ($("envParte")) $("envParte").focus(); return msg(tipo === "peca" ? `Já existe "${igual.nome}". Diga qual é esta peça (ex.: sentença criminal) para não substituir a outra.` : `Já existe "${igual.nome}". Se for outra parte da prova, preencha "Parte"; se for a mesma, ela será substituída — apague-a antes no Drive.`); }
   for (const f of [fp, fg].filter(Boolean)) if (f.size > 18 * 1024 * 1024) return msg(`"${f.name}" tem ${(f.size / 1048576).toFixed(1)} MB; o limite é de uns 15 MB.`);
   envio.enviando = true; envio.aberto = true; msg("Enviando a prova…"); desenharEstudo(estudoAba);
   try {
@@ -233,6 +244,7 @@ async function enviarParaDrive() {
     }
     envio = { aberto: false, enviando: false, msg: "" };
     toast(`Enviado para ${destino}.`);
+    if (igual) try { await arq("apagar", "prova:" + igual.id); } catch (e) {}   // a leitura antiga não vale para o arquivo novo
     const fl = tipo === "peca" ? lerProv("filtroPeca", {}) : lerProv("filtro", {});
     if (tipo === "peca") gravarProv("filtroPeca", { ...fl, cargo, aba: "praticar" }); else gravarProv("filtro", { ...fl, tipo, cargo });
     repo = null; carregarRepo(true); desenharEstudo(tipo === "peca" ? "pecas" : "provas");

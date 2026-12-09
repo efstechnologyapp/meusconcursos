@@ -626,11 +626,10 @@ async function guardarCadernoNoRepo(x, f, docs) {
 // id do caderno no repositório (guardado na fase; se faltar, procura pelo nome)
 async function idCadernoRepo(x, f) {
   const rp = (faseDoItem(x, f).fz || f).repoProva; if (!rp) return "";
-  if (rp.id) return rp.id;
-  await carregarRepo(true);
+  await carregarRepo(true).catch(() => {});   // o arquivo pode ter sido substituído no repositório: vale o atual, pelo nome
   const it = ((repo && repo.itens) || []).find(i => i.nome.toLowerCase() === rp.nome.toLowerCase());
-  if (it) { rp.id = it.id; salvar(); }
-  return it ? it.id : "";
+  if (it && it.id !== rp.id) { rp.id = it.id; salvar(); }
+  return it ? it.id : rp.id || "";
 }
 // gabarito da banca juntado na fase: vai sozinho para o repositório, como gabarito da prova guardada
 async function enviarGabaritoAoRepo(x, f, arquivo, tipo, st) {
