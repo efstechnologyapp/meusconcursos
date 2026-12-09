@@ -420,17 +420,21 @@ function htmlSimulado() {
     const gab = String(q.gabarito || "").toUpperCase();
     if (gab === "ANULADA") h += `<p class="note">Esta questão foi <b>anulada</b> pela banca e não conta no resultado.</p>`;
     if ((q.tipo === "ce") || !(q.alternativas || []).length) {
-      h += r ? "" : `<div class="est-opts"><button type="button" class="opt" data-provresp="C">Certo</button><button type="button" class="opt" data-provresp="E">Errado</button></div>`;
+      const sl = !r && s.sel && s.sel.i === s.i ? s.sel.L : "";
+      h += r ? "" : `<div class="est-opts"><button type="button" class="opt${sl === "C" ? " sel" : ""}" data-provresp="C">Certo</button><button type="button" class="opt${sl === "E" ? " sel" : ""}" data-provresp="E">Errado</button></div>`;
     } else {
-      h += `<div class="est-alts">${q.alternativas.map(a => { const L = String(a.letra).toUpperCase(); const cls = r ? (L === gab ? "ok" : (L === r.marcada ? "bad" : "")) : ""; return `<button type="button" class="est-alt ${cls}" data-provresp="${esc(L)}" ${r ? "disabled" : ""}><b>${esc(L)}</b> ${esc(a.texto)}</button>`; }).join("")}</div>`;
+      h += `<div class="est-alts">${q.alternativas.map(a => { const L = String(a.letra).toUpperCase(); const cls = r ? (L === gab ? "ok" : (L === r.marcada ? "bad" : "")) : (s.sel && s.sel.i === s.i && s.sel.L === L ? "sel" : ""); return `<button type="button" class="est-alt ${cls}" data-provresp="${esc(L)}" ${r ? "disabled" : ""}><b>${esc(L)}</b> ${esc(a.texto)}</button>`; }).join("")}</div>`;
     }
     if (r) {
-      h += gab && gab !== "ANULADA" ? `<p class="est-res ${r.ok ? "ok" : "bad"}">${r.ok ? "Você acertou" : "Você errou"}: gabarito ${s.novas ? "" : "oficial "}<b>${esc(gab === "C" ? "CERTO" : gab === "E" ? "ERRADO" : gab)}</b>.</p>` : (gab === "ANULADA" ? "" : `<p class="note">Sem gabarito oficial para esta questão.</p>`);
+      h += gab && gab !== "ANULADA" ? `<p class="est-res ${r.ok ? "ok" : "bad"}">${r.ok ? "Você acertou" : "Você errou"}: gabarito ${s.novas ? "" : "oficial "}<b>${esc((q.tipo === "ce" || !(q.alternativas || []).length) ? (gab === "C" ? "CERTO" : gab === "E" ? "ERRADO" : gab) : gab)}</b>.</p>` : (gab === "ANULADA" ? "" : `<p class="note">Sem gabarito oficial para esta questão.</p>`);
       if (q.comentario) h += `<p class="pre">${esc(q.comentario)}</p>`;
       else if (r.explicacao) h += `<div class="est-det"><p class="est-sub">Explicação da IA</p><p class="pre">${esc(r.explicacao)}</p></div>`;
       else h += `<div class="actions" style="justify-content:flex-start"><button type="button" id="provExplicar">${r.explicando ? "Explicando…" : "Explicar o gabarito com a IA"}</button></div>`;
-      h += `<div class="actions"><button type="button" class="primary" id="provProx">${s.i + 1 < nTotal ? "Próxima" : "Ver resultado"}</button></div>`;
-    } else h += `<div class="actions"><button type="button" id="provProx">${s.i + 1 < nTotal ? "Próxima ›" : "Ver resultado"}</button></div>`;   // pular sem responder
+      h += `<div class="actions prov-acoes"><button type="button" id="provAnt"${s.i ? "" : " disabled"}>‹ Anterior</button><button type="button" class="primary" id="provProx">${s.i + 1 < nTotal ? "Próxima ›" : "Ver resultado"}</button></div>`;
+    } else {   // marcar a alternativa só seleciona; "Confirmar" corrige; "Próxima" pula sem responder
+      const temSel = s.sel && s.sel.i === s.i;
+      h += `<div class="actions prov-acoes"><button type="button" id="provAnt"${s.i ? "" : " disabled"}>‹ Anterior</button><button type="button" class="primary" id="provConf"${temSel ? "" : " disabled"}>Confirmar</button><button type="button" id="provProx">${s.i + 1 < nTotal ? "Próxima ›" : "Ver resultado"}</button></div>`;
+    }
   } else h += htmlRespostaEscrita(q, r, "prov");
   return h;
 }
@@ -834,11 +838,13 @@ document.addEventListener("click", async e => {
   if (t.id === "provPdfOrig" && sim) { abrirPdfOriginal(sim.it); return; }
   if (t.dataset.provlerq && sim) { lerQuestoesFaltantes(sim.it, +t.dataset.provlerq); return; }
   if (t.id === "provTentar") { delete sim.geradas[sim.i]; desenharEstudo(estudoAba); return; }
-  if (t.dataset.provresp && q && !sim.resp[k]) {
-    const gab = String(q.gabarito || "").toUpperCase(), conta = gab && gab !== "ANULADA";
-    sim.resp[k] = { marcada: t.dataset.provresp, ok: conta && t.dataset.provresp === gab, conta };
-    desenharEstudo("provas"); return;
+  if (t.dataset.provresp && q && !sim.resp[k]) { sim.sel = { i: sim.i, L: t.dataset.provresp }; const sc = $("estudoConteudo").scrollTop; desenharEstudo("provas"); $("estudoConteudo").scrollTop = sc; return; }
+  if (t.id === "provConf" && q && !sim.resp[k] && sim.sel && sim.sel.i === sim.i) {
+    const L = sim.sel.L, gab = String(q.gabarito || "").toUpperCase(), conta = gab && gab !== "ANULADA";
+    sim.resp[k] = { marcada: L, ok: conta && L === gab, conta }; sim.sel = null;
+    const sc = $("estudoConteudo").scrollTop; desenharEstudo("provas"); $("estudoConteudo").scrollTop = sc; return;
   }
+  if (t.id === "provAnt" && sim && sim.i > 0) { sim.i--; sim.sel = null; desenharEstudo("provas"); $("estudoConteudo").scrollTop = 0; return; }
   if (t.id === "provExplicar" && q) {
     sim.resp[k].explicando = true; desenharEstudo("provas");
     try {
@@ -864,7 +870,7 @@ document.addEventListener("click", async e => {
   }
   if (t.id === "provProx") {
     if (sim.it.tipo === "peca") { const aba = "pecas"; sim = null; desenharEstudo(aba); return; }
-    sim.i++; if (sim.novas) { gerarNova(sim.i); gerarNova(sim.i + 1); }
+    sim.i++; sim.sel = null; if (sim.novas) { gerarNova(sim.i); gerarNova(sim.i + 1); }
     desenharEstudo("provas"); $("estudoConteudo").scrollTop = 0; return;
   }
 });

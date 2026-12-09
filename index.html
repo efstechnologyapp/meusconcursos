@@ -179,6 +179,7 @@ fieldset{border:none;padding:0;margin:0;display:contents}
   body{background:#fff!important}
   @page{margin:16mm 14mm}
 }
+.ic-sec h3{font-size:10.5pt;text-transform:uppercase;letter-spacing:.5px;color:#14213d;margin:12px 0 6px}.ic-res{background:#eef0f7;border-radius:10px;padding:10px 14px;margin:8px 0 12px}.ic-big{font:700 26pt/1.1 var(--f-display)}.ic-big span{font:400 13pt var(--f-body);color:#444}.ic-chip{display:inline-block;border-radius:20px;padding:2px 10px;font-size:9.5pt;margin:4px 4px 0 0}.ic-chip.ok{background:#2f7d4a;color:#fff}.ic-chip.no{background:#9b1c1c;color:#fff}.ic-chip.wr{background:#f6dfae;color:#6b4a0c}.ic-res p{margin:6px 0 0;color:#444;font-size:9.5pt}.ic-tab{border-collapse:collapse;width:100%;font-size:9.5pt}.ic-tab td{border-bottom:1px solid #ccc;padding:3px 4px}.ic-tab td:last-child{text-align:right;white-space:nowrap}.ic-q{border-collapse:collapse;width:100%;font-size:8.5pt}.ic-q th,.ic-q td{border:1px solid #bbb;padding:3px 4px;vertical-align:top}.ic-q th{background:#e9edf5}.ic-q td:nth-child(-n+6){text-align:center;white-space:nowrap}.ic-q td:nth-child(2){text-align:left;white-space:normal;width:15%}.ic-q tr.v td:nth-child(6){color:#2f7d4a}.ic-q tr.x td{background:#fdf0f0}.ic-q tr.x td:nth-child(6){color:#9b1c1c}.ic-q tr{break-inside:avoid}.ic-fu{text-align:left!important}.ic-rec{display:block;margin-top:3px;padding:3px 5px;background:#fff6df;border-left:3px solid #c9930f}
 .imp-cab{display:flex;gap:14px;align-items:center;border-bottom:2px solid #14213d;padding-bottom:10px;margin-bottom:12px}
 .imp-cand{font-size:12pt;margin:2px 0}
 .imp-cab img{width:64px;height:64px;object-fit:contain}
@@ -674,6 +675,7 @@ fieldset{border:none;padding:0;margin:0;display:contents}
 .mt{background:linear-gradient(transparent 8%,#fff27a 8%,#ffe94d 88%,transparent 88%);color:#1d2433;padding:1px 3px;border-radius:2px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .lei-conc{margin:10px 0 0;padding-top:8px;border-top:1px dashed var(--line);font-size:11.5px;color:var(--muted)}
 .lei-conc span{color:var(--ink);font-weight:600}
+.est-alt.sel,.opt.sel{border-color:#14213d!important;background:#e9eef8!important;box-shadow:0 0 0 1px #14213d inset}.prov-acoes{justify-content:space-between}
 </style>
 </head>
 <body>
@@ -2071,7 +2073,7 @@ iniciarLogin();
 setInterval(render, 60*60*1000); // atualiza a contagem se o app ficar aberto
 
 // Atualização do app: sempre confere se há versão nova (sem usar o cache do navegador) e recarrega sozinho
-const APP_VERSAO=166;
+const APP_VERSAO=167;
 $("versaoApp").textContent="versão "+APP_VERSAO;
 if("serviceWorker" in navigator && location.protocol.startsWith("http")){
   navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(reg=>{

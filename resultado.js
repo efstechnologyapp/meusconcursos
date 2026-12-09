@@ -1028,17 +1028,37 @@ function trechoDoCargo(txt, cargo) {
 
 // ---------- correção em PDF (impressão do navegador: "Salvar como PDF") ----------
 function imprimirCorrecao(x, f, ia, gab) {
-  const linhas = ia.questoes.map(q => { const b = gab && gab.resp[q.n]; const certa = b && b !== "X" ? b : q.g; const ok = b === "X" || q.s === certa;
-    return `<tr><td>${q.n}</td><td>${esc(q.m || "")}</td><td>${esc(q.s || "—")}</td><td>${esc(q.g)}${q.c === "baixa" ? "*" : ""}</td>${gab ? `<td>${esc(b === "X" ? "anulada" : b || "—")}</td>` : ""}<td>${ok ? "✓" : "✗"}</td><td>${esc(q.fu || "")}</td></tr>`; }).join("");
-  const ac = gab ? gab.acertos : ia.acertos, tot = ia.total;
-  $("impressao").innerHTML = `<div style="font:10pt/1.4 sans-serif">
-    <h2 style="margin:0">Correção da prova objetiva · ${esc(f.nome || "")}</h2><p style="margin:2px 0 10px">${esc(x.nome)}${x.cargo ? " · " + esc(x.cargo) : ""}${f.data ? " · prova em " + esc(fmtCurta(f.data)) : ""}</p>
-    <p><b>${ac} de ${tot} (${fmtNum(Math.round(ac / tot * 1000) / 10)}%)</b> ${gab ? `pelo gabarito ${gab.tipo} da banca` : "pela correção do Gemini (estimativa)"}${minimoPct(f) !== null ? ` · nota mínima ${fmtNum(minimoPct(f))}%` : ""}</p>
-    ${gab && gab.recurso.length ? `<p>Recurso sugerido: questões ${gab.recurso.join(", ")}.</p>` : ""}${gab && gab.anuladas.length ? `<p>Anuladas: ${gab.anuladas.join(", ")}.</p>` : ""}
-    ${gab && gab.analise && Object.keys(gab.analise).length ? `<h3 style="margin:10px 0 4px">Divergências IA × banca</h3>${divergenciasIA(ia, gab).filter(q => gab.analise[q.n]).map(q => { const a = gab.analise[q.n]; return `<p style="margin:0 0 6px"><b>Questão ${q.n} · IA ${esc(q.g)} × Banca ${esc(gab.resp[q.n])} · ${a.quem === "ia" ? "IA certa" : a.quem === "banca" ? "banca certa" : "dúvida"}${a.seguranca ? " (" + esc(a.seguranca) + ")" : ""}.</b> ${esc(a.porque)}${a.quem !== "banca" && a.recurso ? `<br><i>Recurso${a.pedido === "anular" ? " (anulação)" : a.certa ? " (alterar para " + esc(a.certa) + ")" : ""}:</i> ${esc(a.recurso)}` : ""}</p>`; }).join("")}` : ""}
-    <table style="border-collapse:collapse;width:100%" border="1" cellpadding="3"><tr><th>Nº</th><th>Matéria</th><th>Sua</th><th>Gemini</th>${gab ? "<th>Banca</th>" : ""}<th></th><th>Fundamento</th></tr>${linhas}</table>
-    <p style="font-size:8pt">* confiança baixa. Documento de estudo gerado pelo app Meus Concursos; a correção da IA é uma estimativa.</p></div>`;
-  setTimeout(() => window.print(), 80);
+  const ref = q => gab ? gab.resp[q.n] : q.g, certa = q => { const r = ref(q); return r === "X" || (!!r && q.s === r); };
+  const an = (gab && gab.analise) || {};
+  // fundamento de cada resposta; o recurso (quando houver) vem na própria linha da questão
+  const fund = q => {
+    const a = an[q.n], partes = [];
+    if (a) partes.push(`<b>${a.quem === "ia" ? "A IA considera a banca errada" : a.quem === "banca" ? "Banca certa" : "Questão controvertida"}${a.certa && a.quem !== "banca" ? ` (correta: ${esc(a.certa)})` : ""}.</b> ${esc(a.porque)}`);
+    else if (q.fu) partes.push(esc(q.fu));
+    if (a && a.quem !== "banca" && a.recurso) partes.push(`<span class="ic-rec">⚖️ <b>Recurso${a.pedido === "anular" ? " (anulação)" : a.certa ? ` (alterar para ${esc(a.certa)})` : ""}:</b> ${esc(a.recurso)}${(() => { const e = efeitoRecurso(q, gab, a); return e > 0 ? ` <i>Se aceito: +${e} ponto para você.</i>` : e < 0 ? ` <i>Se aceito: −${-e} ponto para você.</i>` : ""; })()}</span>`);
+    else if (gab && (gab.recurso || []).includes(q.n)) partes.push(`<span class="ic-rec">⚖️ <b>Recurso sugerido:</b> sua resposta coincide com a da IA, com confiança alta.</span>`);
+    return partes.join("<br>");
+  };
+  const tot = ia.total, ac = gab ? gab.acertos : ia.acertos, pct = tot ? Math.round(ac / tot * 1000) / 10 : 0, m = minimoPct(f);
+  const margem = m !== null && tot ? ac - Math.ceil(m / 100 * tot - 1e-9) : null;
+  const pm = {}; ia.questoes.forEach(q => { if (!ref(q)) return; const k = q.m || "Outras"; pm[k] = pm[k] || [0, 0]; pm[k][1]++; if (certa(q)) pm[k][0]++; });
+  const linhas = ia.questoes.map(q => `<tr class="${ref(q) ? (certa(q) ? "v" : "x") : ""}"><td>${q.n}</td><td>${esc(q.m || "")}</td><td><b>${esc(q.s || "—")}</b></td><td>${esc(q.g || "—")}</td>${gab ? `<td>${esc(gab.resp[q.n] === "X" ? "anul." : gab.resp[q.n] || "—")}</td>` : ""}<td>${ref(q) ? (certa(q) ? "✓" : "✗") : ""}</td><td class="ic-fu">${fund(q)}</td></tr>`).join("");
+  const cand = nomeDoCandidato();
+  $("impressao").innerHTML = `
+    <div class="imp-cab">${x.logo ? `<img src="${x.logo}" alt="">` : ""}<div><h1>${esc(x.nome)}</h1>
+      ${cand ? `<p class="imp-cand">Candidato(a): <b>${esc(cand)}</b></p>` : ""}
+      <p>${esc([x.cargo, x.banca].filter(Boolean).join(" · "))}</p>
+      <p>${esc([x.inscricao && "Inscrição nº " + x.inscricao, vagasNaLinha(x.vagas)].filter(Boolean).join(" · "))}</p></div></div>
+    <div class="imp-fase">${gab ? `Correção pelo gabarito ${gab.tipo === "definitivo" ? "definitivo" : "preliminar"} da banca` : "Correção pelo Gemini (estimativa)"} · ${esc(f.nome || "")}${f.data ? " · prova em " + esc(fmtCurta(f.data)) : ""}</div>
+    <div class="ic-res"><div class="ic-big">${ac} <span>de ${tot} (${fmtNum(pct)}%)</span></div>
+      <div>${m !== null ? (pct >= m ? `<span class="ic-chip ok">✓ atinge a nota mínima (${fmtNum(m)}%)</span>` : `<span class="ic-chip no">abaixo da nota mínima (${fmtNum(m)}%)</span>`) : ""}${margem !== null && margem >= 0 ? ` <span class="ic-chip wr">margem de ${margem} ponto${margem === 1 ? "" : "s"}</span>` : margem !== null ? ` <span class="ic-chip wr">falta${-margem > 1 ? "m" : ""} ${-margem} ponto${-margem > 1 ? "s" : ""}</span>` : ""}</div>
+      <p>${gab ? "Acertos contados com as letras que você marcou, lidas nas fotos do caderno e conferidas por você." : "Estimativa da IA. Vale conferir quando sair o gabarito preliminar da banca."}</p></div>
+    <div class="imp-sec"><h3>Por matéria</h3><table class="ic-tab">${Object.entries(pm).map(([k, [a, n]]) => `<tr><td>${esc(k)}</td><td>${a} / ${n}</td></tr>`).join("")}</table></div>
+    <div class="ic-sec"><h3>Respostas e fundamentos</h3><table class="ic-q"><thead><tr><th>Nº</th><th>Matéria</th><th>Você</th><th>IA</th>${gab ? "<th>Banca</th>" : ""}<th></th><th>Fundamento</th></tr></thead><tbody>${linhas}</tbody></table></div>
+    <p class="imp-rod">Documento de estudo gerado pelo app Meus Concursos em ${esc(new Date().toLocaleString("pt-BR"))}. A análise da IA é uma estimativa; confira os fundamentos antes de recorrer.</p>`;
+  const tituloAntigo = document.title, orgao = x.sigla || (String(x.nome || "").length > 28 ? siglaDoOrgao(x.nome) : x.nome);
+  document.title = ["Meus Concursos", "Correção", cand.split(/\s+/)[0], orgao, f.nome].filter(Boolean).join(" - ").replace(/[\\/:*?"<>|]/g, "-");
+  setTimeout(() => { window.print(); setTimeout(() => { document.title = tituloAntigo; }, 1000); }, 80);
 }
 
 // fotos da prova: 1600 px no lado maior e JPEG 0,8 (legível para a IA e leve para o servidor do app)
