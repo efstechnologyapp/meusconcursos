@@ -210,8 +210,10 @@ function desenharBlocoIA() {
   }
   box.innerHTML = `<div class="ia-linha"><button type="button" class="mini-bt" id="rsDocsBt">📎 Caderno e rascunho do gabarito${n ? ` <span class="cont">${n}</span>` : ""}</button><input type="file" id="rsDocs" accept="image/*,application/pdf" multiple hidden>
       <button type="button" class="mini-ia${n ? "" : " vazio"}" id="rsIAcorrigir">✨ Corrigir com o Gemini</button></div>
+    ${f.repoProva ? `<p class="note" style="margin:6px 0 0;font-size:12px">📚 O caderno desta prova já está no repositório (“${esc(f.repoProva.nome)}”).</p>` : `<div class="ia-repo"><input type="checkbox" id="rsRepo" ${resAtual.repo === false ? "" : "checked"}><span><b>📚 Guardar o caderno no repositório de provas</b><br><span class="note">O app junta as fotos num PDF e envia como “${esc(nomeRepoProva(x, f))}”. O gabarito vai depois, quando você juntar o da banca.</span></span></div>`}
     <p class="note" id="rsIAst" style="margin:4px 0 0;font-size:12px">${jb && jb.estado === "erro" && jb.msg ? esc(jb.msg) : n ? `${n} arquivo${n > 1 ? "s" : ""} pronto${n > 1 ? "s" : ""} · toque em “Corrigir com o Gemini” (leva de 5 a 8 minutos).` : resAtual.refazer ? "Para corrigir de novo, junte outra vez as fotos (ou o PDF) do caderno: as da correção anterior foram apagadas quando você salvou o resultado." : "Primeiro, junte as fotos (ou o PDF) do caderno com as suas marcações em “Caderno e rascunho do gabarito”; depois toque em “Corrigir com o Gemini”."}</p>`;
   $("rsDocsBt").onclick = () => $("rsDocs").click();
+  if ($("rsRepo")) $("rsRepo").onchange = () => { resAtual.repo = $("rsRepo").checked; };
   $("rsDocs").onchange = () => { resAtual.docs.push(...$("rsDocs").files); desenharBlocoIA(); };
   // sem arquivos, o botão explica o que fazer e já abre a escolha das fotos
   $("rsIAcorrigir").onclick = () => { if (!resAtual.docs.length) { $("rsIAst").innerHTML = "<b>Faltam as fotos.</b> Escolha as fotos (ou o PDF) do caderno com as suas marcações e toque de novo em “Corrigir com o Gemini”."; $("rsDocs").click(); return; } corrigirComIA(false); };
@@ -322,7 +324,7 @@ async function corrigirComIA(continuar, minimizado) {
     for (let k = 0; k < jb.nDocs; k++) { const b = await arq("ler", `${id}:iadoc:${uid}:${k}`).catch(() => null); if (!b) { toast("As fotos guardadas não foram encontradas neste aparelho. Junte as fotos de novo e toque em Corrigir."); apagarJob(id, uid); desenharBlocoIA(); return; } docs.push(new File([b], (jb.nomes || [])[k] || `foto${k}.jpg`, { type: b.type })); }
   } else {
     apagarJob(id, uid);
-    jb = { id, uid, i, nome: x.nome, fase: f.nome || `Fase ${i + 1}`, total: +(f.objetivas && f.objetivas.total) || 0, nDocs: docs.length, nomes: docs.map(d => d.name), feitos: [], questoes: {}, marc: {}, lotes: 0 };
+    jb = { id, uid, i, nome: x.nome, fase: f.nome || `Fase ${i + 1}`, total: +(f.objetivas && f.objetivas.total) || 0, nDocs: docs.length, nomes: docs.map(d => d.name), feitos: [], questoes: {}, marc: {}, lotes: 0, repo: resAtual.repo !== false && !f.repoProva };
     for (let k = 0; k < docs.length; k++) await arq("gravar", `${id}:iadoc:${uid}:${k}`, docs[k]).catch(() => {});
     gravarJob(jb);
   }
@@ -339,6 +341,12 @@ async function corrigirComIA(continuar, minimizado) {
     return false;
   };
   try {
+    if (iaJob.repo && !iaJob.repoOk) {
+      iaJob.msg = "guardando o caderno no repositório de provas…"; atualizarProgressoIA();
+      try { await guardarCadernoNoRepo(x, f, docs); iaJob.repoOk = true; iaJob.repoErro = ""; }
+      catch (e) { iaJob.repoErro = e.message; toast("Não consegui guardar o caderno no repositório: " + e.message + ". A correção continua."); }
+      iaJob.msg = ""; gravarJob(iaJob);
+    }
     const lotes = await montarLotes(docs, iaJob.total); iaJob.lotes = lotes.length; gravarJob(iaJob);
     const falhos = [];
     for (let k = 0; k < lotes.length; k++) {
@@ -461,7 +469,7 @@ function calcularIA(ia) {
 }
 // uma tela só: nota, confirmações pendentes, por matéria e a tabela de respostas (você, IA e banca).
 // Cores: pela banca quando houver gabarito; antes disso, pelo gabarito da IA.
-function corpoCorrecao(ia, gab) {
+function corpoCorrecao(ia, gab, f) {
   const ref = q => gab ? gab.resp[q.n] : q.g;
   const certa = q => { const r = ref(q); return r === "X" || (!!r && q.s === r); };
   const pm = {};
@@ -472,9 +480,11 @@ function corpoCorrecao(ia, gab) {
   const resumoAn = () => { const v = divs.map(q => an[q.n]).filter(Boolean); if (!v.length) return "";
     const c = k => v.filter(a => a.quem === k).length, pts = divs.reduce((t, q) => t + efeitoRecurso(q, gab, an[q.n]), 0);
     return `<p class="note" style="color:var(--ink)">Analisadas ${v.length} de ${divs.length}: banca certa em ${c("banca")}, IA certa em ${c("ia")}${c("duvida") ? `, dúvida em ${c("duvida")}` : ""}.${pts > 0 ? ` <b>Se os recursos forem aceitos: +${pts} ponto${pts > 1 ? "s" : ""}.</b>` : ""} Toque nas linhas com ⚖️ para ver a análise.</p>`; };
+  const rp = f && ((itens.flatMap(z => z.fases || []).find(y => y.uid === f.uid)) || f).repoProva;
   const quadroDiv = gab && divs.length ? `<div class="ia-conf" id="iaDivBox"><h4>Divergências IA × banca <span class="note">(${divs.length})</span></h4>
-      <p class="note">O Gemini reavalia as questões em que o gabarito dele difere do da banca, diz quem está certo e, quando a banca parece errada, monta o fundamento do recurso. Junte as fotos do caderno de questões (são usadas só nesta análise e descartadas em seguida).</p>
-      ${resumoAn()}<div class="ia-linha"><button type="button" class="mini-bt" id="iaDivBt">⚖️ ${Object.keys(an).length ? "Analisar de novo" : "Analisar divergências"} (juntar fotos)</button><input type="file" id="iaDivArq" accept="image/*,application/pdf,.pdf" multiple hidden></div>
+      <p class="note">O Gemini reavalia as questões em que o gabarito dele difere do da banca, diz quem está certo e, quando a banca parece errada, monta o fundamento do recurso. ${rp ? `Ele lê o caderno guardado no repositório (“${esc(rp.nome)}”).` : "Junte as fotos do caderno de questões."}</p>
+      ${resumoAn()}<div class="ia-linha">${rp ? `<button type="button" class="mini-bt" id="iaDivRepo">⚖️ ${Object.keys(an).length ? "Analisar de novo" : "Analisar divergências"}</button><button type="button" class="mini-bt" id="iaDivBt">📎 ou juntar fotos</button>` : `<button type="button" class="mini-bt" id="iaDivBt">⚖️ ${Object.keys(an).length ? "Analisar de novo" : "Analisar divergências"} (juntar fotos)</button>`}<input type="file" id="iaDivArq" accept="image/*,application/pdf,.pdf" multiple hidden></div>
+      ${rp ? "" : `<div class="ia-repo"><input type="checkbox" id="iaDivGuardar" checked><span><b>📚 Guardar também o caderno no repositório de provas</b><br><span class="note">Assim, da próxima vez, não precisa juntar as fotos.</span></span></div>`}
       <p class="note" id="iaDivSt"></p></div>` : "";
   const tabela = lista => `<table class="ia-resp"><tr><th>Nº</th><th>Você</th><th>IA</th>${gab ? "<th>Banca</th>" : ""}</tr>${lista.map(q => `<tr data-iagrade="${q.n}" class="${ref(q) ? (certa(q) ? "v" : "x") : ""}"><td>${q.n}${an[q.n] && an[q.n].quem !== "banca" ? "⚖️" : ""}</td><td><b>${esc(q.s || "—")}</b></td><td>${esc(q.g || "—")}</td>${gab ? `<td>${esc(gab.resp[q.n] === "X" ? "anul." : gab.resp[q.n] || "—")}</td>` : ""}</tr>`).join("")}</table>`;
   return `${(ia.faltando || []).length ? `<div class="note crit"><div><b>Questões não corrigidas:</b> ${ia.faltando.length > 12 ? ia.faltando.length + " questões" : ia.faltando.join(", ")}. A IA não conseguiu ler essas questões nas fotos; a nota acima não conta com elas.</div></div>` : ""}
@@ -485,6 +495,76 @@ function corpoCorrecao(ia, gab) {
     <div><h4>Tabela de respostas</h4><p class="note">Você (lida nas fotos), IA (gabarito do Gemini)${gab ? " e Banca" : ""}. Verde: acerto; vermelho: erro ${gab ? "pelo gabarito da banca" : "pelo gabarito da IA, até você juntar o da banca"}. Toque numa linha para corrigir a sua letra.${gab && gab.anuladas.length ? ` Anuladas contam como acerto.` : ""}${gab && gab.recurso.length ? ` <b>Recurso sugerido:</b> ${gab.recurso.join(", ")}.` : ""}</p>
       <div class="ia-resp-2">${tabela(ia.questoes.slice(0, metade))}${tabela(ia.questoes.slice(metade))}</div>
       <div id="iaGradeEd" class="ia-resp-ed" hidden></div></div>`;
+}
+// ---------- repositório de provas: o caderno vai no dia da prova; o gabarito, quando a banca publicar ----------
+function nomeRepoProva(x, f) {
+  const org = String(x.sigla || (typeof siglaDoOrgao === "function" ? siglaDoOrgao(x.nome) : x.nome)).toUpperCase().replace(/[\s\-_.\/]+/g, "");
+  const ano = String(f.data || "").slice(0, 4);
+  return `${[org, ano].filter(Boolean).join("/")}${x.banca ? " - " + x.banca : ""} - prova objetiva`;
+}
+const nomeRepoGab = nomeProva => nomeProva.replace(/ - prova objetiva$/, " - gabarito prova objetiva");
+// foto → JPEG reduzido com as medidas (para montar o PDF)
+function jpegReduzido(file, max, q) {
+  return new Promise((ok, falha) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => { const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      const b = atob(c.toDataURL("image/jpeg", q).split(",")[1]), u8 = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u8[i] = b.charCodeAt(i);
+      ok({ w: c.width, h: c.height, u8 }); };
+    img.onerror = () => falha(new Error(`não consegui abrir "${file.name}"`)); img.src = url;
+  });
+}
+// PDF simples: uma foto por página, na ordem escolhida (sem biblioteca)
+function pdfDeJpegs(imgs) {
+  const enc = new TextEncoder(), partes = [], offs = []; let tam = 0;
+  const put = d => { const b = typeof d === "string" ? enc.encode(d) : d; partes.push(b); tam += b.length; };
+  const obj = (n, corpo, stream) => { offs[n] = tam; put(`${n} 0 obj\n${corpo}\n`); if (stream) { put("stream\n"); put(stream); put("\nendstream\n"); } put("endobj\n"); };
+  put("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+  const kids = imgs.map((_, i) => `${3 + i * 3} 0 R`).join(" ");
+  obj(1, "<< /Type /Catalog /Pages 2 0 R >>"); obj(2, `<< /Type /Pages /Kids [${kids}] /Count ${imgs.length} >>`);
+  imgs.forEach((im, i) => {
+    const p = 3 + i * 3, W = 595, H = Math.round(im.h * W / im.w), cont = `q ${W} 0 0 ${H} 0 0 cm /Im${i} Do Q`;
+    obj(p, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im${i} ${p + 2} 0 R >> >> /Contents ${p + 1} 0 R >>`);
+    obj(p + 1, `<< /Length ${cont.length} >>`, enc.encode(cont));
+    obj(p + 2, `<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.u8.length} >>`, im.u8);
+  });
+  const n = 3 + imgs.length * 3, xref = tam;
+  put(`xref\n0 ${n}\n0000000000 65535 f \n${offs.slice(1, n).map(o => String(o).padStart(10, "0") + " 00000 n \n").join("")}trailer\n<< /Size ${n} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+  return new Blob(partes, { type: "application/pdf" });
+}
+async function arquivoComoPdf(docs, nome) {
+  const pdf = docs.find(d => /pdf/i.test(d.type) || /\.pdf$/i.test(d.name)); if (pdf) return pdf;
+  for (const [max, q] of [[1600, 0.8], [1300, 0.7], [1100, 0.6]]) {
+    const imgs = []; for (const d of docs) imgs.push(await jpegReduzido(d, max, q));
+    const b = pdfDeJpegs(imgs); if (b.size < 15 * 1048576) return new File([b], nome + ".pdf", { type: "application/pdf" });
+  }
+  throw new Error("as fotos passam de 15 MB mesmo reduzidas");
+}
+function blobBase64(b) { return new Promise((ok, falha) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = falha; r.readAsDataURL(b); }); }
+async function enviarAoRepo(x, nomeProva, papel, arquivo) {
+  const cargo = typeof cargoPadrao === "function" ? cargoPadrao(x.cargo || "") : x.cargo || "";
+  const r = await postLongo({ acao: "enviarProva", tipo: "objetiva", cargo, nome: nomeProva, nomeFinal: papel === "prova" ? nomeProva : nomeRepoGab(nomeProva), papel, nomeArquivo: arquivo.name, mime: "application/pdf", base64: await blobBase64(arquivo) }, 300000);
+  if (!r.ok) throw new Error(/desconhecida/i.test(r.erro || "") ? "o Apps Script ainda não tem o envio de provas" : r.erro || "falha no envio");
+  if (typeof repo !== "undefined") repo = null;   // a lista de Provas anteriores é recarregada
+  return r;
+}
+function faseDoItem(x, f) { const it = itens.find(z => z.id === x.id); return { it, fz: it && (it.fases || []).find(z => z.uid === f.uid) }; }
+async function guardarCadernoNoRepo(x, f, docs) {
+  const nome = nomeRepoProva(x, f), arquivo = await arquivoComoPdf(docs, nome.replace(/[\/]/g, "-"));
+  await enviarAoRepo(x, nome, "prova", arquivo);
+  const { it, fz } = faseDoItem(x, f); if (fz) { fz.repoProva = { nome, quando: new Date().toISOString() }; f.repoProva = fz.repoProva; it.atualizado = new Date().toISOString(); salvar(); }
+}
+// gabarito da banca juntado na fase: vai sozinho para o repositório, como gabarito da prova guardada
+async function enviarGabaritoAoRepo(x, f, arquivo, tipo, st) {
+  const { it, fz } = faseDoItem(x, f), rp = (fz && fz.repoProva) || f.repoProva; if (!rp) return;
+  const mostra = t => { if (st && st.isConnected) { const p = st.querySelector(".repo-st") || st.appendChild(Object.assign(document.createElement("span"), { className: "repo-st" })); p.innerHTML = (st.textContent.replace(p.textContent, "").trim() ? "<br>" : "") + t; } };
+  try {
+    mostra("📚 Enviando o gabarito ao repositório…");
+    const pdf = /pdf/i.test(arquivo.type) || /\.pdf$/i.test(arquivo.name) ? arquivo : await arquivoComoPdf([arquivo], "gabarito");
+    await enviarAoRepo(x, rp.nome, "gabarito", pdf);
+    if (fz) { fz.repoGab = tipo; it.atualizado = new Date().toISOString(); salvar(); }
+    mostra(`📚 Enviado ao repositório como gabarito ${tipo === "definitivo" ? "definitivo " : ""}de “${esc(rp.nome)}”.`);
+  } catch (e) { mostra(`Não consegui enviar o gabarito ao repositório: ${esc(e.message)}.`); }
 }
 // ---------- divergências IA × banca: o Gemini reavalia e, se a banca errou, fundamenta o recurso ----------
 function divergenciasIA(ia, gab) { return gab ? ia.questoes.filter(q => q.g && gab.resp[q.n] && gab.resp[q.n] !== "X" && q.g !== gab.resp[q.n]) : []; }
@@ -505,37 +585,60 @@ function htmlAnalise(q, gab, a) {
     <b>Por quê:</b> ${esc(a.porque || "")}
     ${a.quem !== "banca" && a.recurso ? `<br><b>Fundamento para recurso${a.pedido === "anular" ? " (anulação)" : a.certa ? ` (alterar para ${esc(a.certa)})` : ""}:</b> ${esc(a.recurso)}` : ""}<span class="note">${efTxt}</span></div>`;
 }
-async function analisarDivergencias(x, f, ia, gab, podeUsar) {
-  const inp = $("iaDivArq"), docs = [...inp.files]; inp.value = ""; if (!docs.length) return;
+async function analisarDivergencias(x, f, ia, gab, podeUsar, doRepo) {
+  const inp = $("iaDivArq"), docs = doRepo ? [] : [...inp.files]; inp.value = ""; if (!doRepo && !docs.length) return;
+  const guardar = !doRepo && $("iaDivGuardar") && $("iaDivGuardar").checked;
   const st = () => $("iaDivSt"), divs = divergenciasIA(ia, gab); if (!divs.length) return;
   const bt = $("iaDivBt"); if (bt) bt.disabled = true;
   const aviso = t => { if (st()) st().textContent = t; };
   try {
-    aviso("Preparando as fotos…");
-    const pdfs = docs.filter(d => /pdf/i.test(d.type) || /\.pdf$/i.test(d.name)), fotos = docs.filter(d => !pdfs.includes(d));
-    const pf = await Promise.all(fotos.map(fotoLeve)), pp = await Promise.all(pdfs.map(fotoParaParte));
     const lotes = [];
-    for (let k = 0; k < pf.length; k += 2) lotes.push({ partes: pf.slice(Math.max(0, k - 1), k + 2), qs: divs });
-    if (pp.length) for (let k = 0; k < divs.length; k += 4) lotes.push({ partes: pp, qs: divs.slice(k, k + 4) });
+    if (doRepo) {
+      // o texto das questões vem do repositório (lido uma vez e guardado; serve também para Provas anteriores)
+      aviso("Abrindo o caderno no repositório…");
+      const rp = (faseDoItem(x, f).fz || f).repoProva;
+      await carregarRepo(true);
+      const it = ((repo && repo.itens) || []).find(i => i.nome.toLowerCase() === rp.nome.toLowerCase());
+      if (!it) throw new Error(`não achei “${rp.nome}” no repositório`);
+      let g = await questoesGuardadas(it);
+      const faixas = [...new Set(divs.map(q => Math.floor((q.n - 1) / LOTE)))];
+      for (let k = 0; k < faixas.length; k++) {
+        const de = faixas[k] * LOTE + 1, ate = de + LOTE - 1;
+        if (g && divs.every(q => q.n < de || q.n > ate || g.questoes.some(z => z.numero === q.n && z.enunciado))) continue;
+        aviso(`Lendo as questões ${de} a ${ate} do caderno… (${k + 1} de ${faixas.length})`);
+        g = await extrairLote(it, de, ate);
+      }
+      const txt = q => { const z = g && g.questoes.find(y => y.numero === q.n); return z && z.enunciado ? `QUESTÃO ${q.n}:\n${z.texto_base ? z.texto_base + "\n" : ""}${z.enunciado}\n${(z.alternativas || []).map(a => a.letra + ") " + a.texto).join("\n")}` : ""; };
+      const comTexto = divs.filter(txt);
+      for (let k = 0; k < comTexto.length; k += 6) lotes.push({ texto: comTexto.slice(k, k + 6).map(txt).join("\n\n"), qs: comTexto.slice(k, k + 6) });
+    } else {
+      aviso("Preparando as fotos…");
+      if (guardar) { aviso("📚 Guardando o caderno no repositório…"); try { await guardarCadernoNoRepo(x, f, docs); } catch (e) { toast("Não consegui guardar o caderno no repositório: " + e.message); } aviso("Preparando as fotos…"); }
+      const pdfs = docs.filter(d => /pdf/i.test(d.type) || /\.pdf$/i.test(d.name)), fotos = docs.filter(d => !pdfs.includes(d));
+      const pf = await Promise.all(fotos.map(fotoLeve)), pp = await Promise.all(pdfs.map(fotoParaParte));
+      for (let k = 0; k < pf.length; k += 2) lotes.push({ partes: pf.slice(Math.max(0, k - 1), k + 2), qs: divs });
+      if (pp.length) for (let k = 0; k < divs.length; k += 4) lotes.push({ partes: pp, qs: divs.slice(k, k + 4) });
+    }
     gab.analise = gab.analise || {};
     const novo = {};
     for (let i = 0; i < lotes.length; i++) {
       const faltam = lotes[i].qs.filter(q => !novo[q.n]); if (!faltam.length) continue;
       aviso(`Analisando… parte ${i + 1} de ${lotes.length} · ${Object.keys(novo).length} de ${divs.length} questões analisadas`);
       const lista = faltam.map(q => `${q.n} (IA ${q.g}, banca ${gab.resp[q.n]}, candidato ${q.s || "em branco"}${q.m ? ", " + q.m : ""})`).join("; ");
-      const p = `Você é professor experiente de cursinho para concursos (${x.cargo || "cargo"} – ${x.nome}${x.banca ? ", banca " + x.banca : ""}). As imagens são páginas do caderno de questões da prova objetiva.
-Nas questões da lista abaixo, o gabarito que você (IA) montou diverge do gabarito ${gab.tipo} da banca. Para cada questão da lista que aparecer nas imagens, leia o enunciado e TODAS as alternativas e reavalie com rigor e honestidade. Não defenda a resposta da IA por teimosia: a banca costuma estar certa. Só diga que a banca errou se houver fundamento sólido (texto de lei, súmula, tese de repercussão geral ou repetitivo, jurisprudência pacífica, doutrina majoritária, erro material, duas alternativas corretas ou nenhuma correta). Se for tema controvertido, use "duvida".
+      const p = `Você é professor experiente de cursinho para concursos (${x.cargo || "cargo"} – ${x.nome}${x.banca ? ", banca " + x.banca : ""}). ${lotes[i].texto ? "Abaixo está o texto das questões, tirado do caderno da prova objetiva." : "As imagens são páginas do caderno de questões da prova objetiva."}
+Nas questões da lista abaixo, o gabarito que você (IA) montou diverge do gabarito ${gab.tipo} da banca. Para cada questão da lista ${lotes[i].texto ? "" : "que aparecer nas imagens"}, leia o enunciado e TODAS as alternativas e reavalie com rigor e honestidade. Não defenda a resposta da IA por teimosia: a banca costuma estar certa. Só diga que a banca errou se houver fundamento sólido (texto de lei, súmula, tese de repercussão geral ou repetitivo, jurisprudência pacífica, doutrina majoritária, erro material, duas alternativas corretas ou nenhuma correta). Se for tema controvertido, use "duvida".
 Lista: ${lista}.
 Responda SOMENTE JSON: {"analises":[{"n":número,"certa":"letra que você considera correta","quem":"banca" | "ia" | "duvida","seguranca":"alta" | "media" | "baixa","porque":"2 a 4 frases explicando, citando o fundamento (artigo, súmula, julgado)","pedido":"alterar" | "anular" | "","recurso":"se quem for ia ou duvida: fundamentos objetivos do recurso em 3 a 5 frases, no tom de recurso administrativo; senão vazio"}]}
-Não inclua questões que não aparecem nas imagens.`;
-      let r; try { r = await gemini(p, { partes: lotes[i].partes, ms: 150000, temperatura: 0.2 }); }
-      catch (e) { aviso(`A conexão falhou na parte ${i + 1}; tentando de novo…`); await new Promise(ok => setTimeout(ok, 4000)); r = await gemini(p, { partes: lotes[i].partes, ms: 150000, temperatura: 0.2 }); }
+${lotes[i].texto ? "\n\n" + lotes[i].texto : "Não inclua questões que não aparecem nas imagens."}`;
+      const op = { ...(lotes[i].partes ? { partes: lotes[i].partes } : {}), ms: 150000, temperatura: 0.2 };
+      let r; try { r = await gemini(p, op); }
+      catch (e) { aviso(`A conexão falhou na parte ${i + 1}; tentando de novo…`); await new Promise(ok => setTimeout(ok, 4000)); r = await gemini(p, op); }
       for (const a of (r && r.analises) || []) { const n = +a.n; if (divs.some(q => q.n === n) && !novo[n]) novo[n] = { certa: String(a.certa || "").toUpperCase().slice(0, 1), quem: ["ia", "banca", "duvida"].includes(a.quem) ? a.quem : "duvida", seguranca: a.seguranca || "", porque: String(a.porque || ""), pedido: a.pedido === "anular" ? "anular" : a.pedido === "alterar" ? "alterar" : "", recurso: String(a.recurso || "") }; }
       Object.assign(gab.analise, novo); if (!podeUsar) persistirCorrecao(x, f, ia, gab);
     }
     const sem = divs.filter(q => !novo[q.n]).map(q => q.n);
     verCorrecaoIA(x, f, ia, podeUsar, gab);
-    aviso(sem.length ? `Pronto. Não achei nas fotos ${sem.length > 12 ? sem.length + " das questões" : "as questões " + sem.join(", ")}; junte as páginas delas e toque em “Analisar de novo”.` : "Pronto: todas as divergências analisadas.");
+    aviso(sem.length ? `Pronto. Não achei ${doRepo ? "no caderno" : "nas fotos"} ${sem.length > 12 ? sem.length + " das questões" : "as questões " + sem.join(", ")}; junte as páginas delas e toque em “Analisar de novo”.` : "Pronto: todas as divergências analisadas.");
   } catch (e) { aviso("Não consegui terminar a análise: " + e.message + ". O que já foi analisado ficou salvo; tente de novo."); verCorrecaoIA(x, f, ia, podeUsar, gab); }
   finally { if ($("iaDivBt")) $("iaDivBt").disabled = false; }
 }
@@ -577,7 +680,7 @@ function verCorrecaoIA(x, f, ia, podeUsar, gab) {
     <div class="ia-resumo"><div class="ia-big">${acT} <span>de ${tot} (${fmtNum(pct)}%)</span></div>
       <div>${m !== null ? (pct >= m ? `<span class="chip ok">✓ atinge a nota mínima (${fmtNum(m)}%)</span>` : `<span class="chip warn">abaixo da nota mínima (${fmtNum(m)}%)</span>`) : ""}${margem !== null && Math.abs(margem) <= 3 ? ` <span class="chip warn">${margem >= 0 ? `margem de ${margem} ponto${margem === 1 ? "" : "s"}` : `falta${-margem > 1 ? "m" : ""} ${-margem} ponto${-margem > 1 ? "s" : ""}`}</span>` : ""}</div>
       <p class="note">${gab ? `Acertos contados com as letras que você marcou, lidas nas fotos do caderno. Se alguma letra sua estiver errada, toque na questão e corrija.` : "Estimativa da IA. Vale conferir quando sair o gabarito preliminar da banca."}</p></div>
-    ${corpoCorrecao(ia, gab)}
+    ${corpoCorrecao(ia, gab, f)}
     <div class="actions" style="justify-content:space-between"><button type="button" class="mini-bt" id="iaPdf">📄 Baixar correção (PDF)</button><span style="display:flex;gap:8px">${podeUsar ? `<button type="button" id="iaFechar">Voltar</button><button type="button" class="primary" id="iaUsar">Usar este resultado</button>` : `<button type="button" class="primary" id="iaSalvar">Salvar</button>`}</span></div>`;
   $("iaPdf").onclick = () => imprimirCorrecao(x, f, ia, gab);
   $("iaConteudo").querySelectorAll("[data-iagrade]").forEach(bt => bt.onclick = () => {
@@ -603,6 +706,7 @@ function verCorrecaoIA(x, f, ia, podeUsar, gab) {
   });
   ligarFix();
   if ($("iaDivBt")) { $("iaDivBt").onclick = () => $("iaDivArq").click(); $("iaDivArq").onchange = () => analisarDivergencias(x, f, ia, gab, podeUsar); }
+  if ($("iaDivRepo")) $("iaDivRepo").onclick = () => analisarDivergencias(x, f, ia, gab, podeUsar, true);
   if (!podeUsar) $("iaSalvar").onclick = () => {
     persistirCorrecao(x, f, ia, gab); $("dlgIA").close();
     if ($("dlgVer").open && !$("dlgRes").open) abrirVer(x.id);
@@ -683,6 +787,7 @@ async function lerGabaritoBanca() {
     $("rsAc") && $("rsAc").oninput && $("rsAc").oninput();
     $("rsAvisoIA").hidden = false; $("rsAvisoIA").textContent = "Em amarelo: recalculado pelo gabarito da banca. Confira e toque em Salvar.";
     desenharBlocoIA();
+    enviarGabaritoAoRepo(x, f, arq0, resAtual.gab.tipo, $("rsGabSt"));   // em segundo plano
   } catch (e) { st.textContent = "Não consegui ler o gabarito: " + e.message + (/fetch/i.test(e.message) ? " (a conexão caiu: mantenha o app aberto na tela e tente de novo)." : "."); }
   finally { clearInterval(relogio); }
 }
