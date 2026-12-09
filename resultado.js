@@ -212,7 +212,7 @@ function desenharBlocoIA() {
   }
   box.innerHTML = `<div class="ia-linha"><button type="button" class="mini-bt" id="rsDocsBt">📎 Caderno e rascunho do gabarito${n ? ` <span class="cont">${n}</span>` : ""}</button><input type="file" id="rsDocs" accept="image/*,application/pdf" multiple hidden>
       <button type="button" class="mini-ia${n ? "" : " vazio"}" id="rsIAcorrigir">✨ Corrigir com o Gemini</button></div>
-    ${f.repoProva ? `<p class="note" style="margin:6px 0 0;font-size:12px">📚 O caderno desta prova já está no repositório (“${esc(f.repoProva.nome)}”).</p>` : `<div class="ia-repo"><input type="checkbox" id="rsRepo" ${resAtual.repo === false ? "" : "checked"}><span><b>📚 Guardar o caderno no repositório de provas</b><br><span class="note">O app junta as fotos num PDF e envia como “${esc(nomeRepoProva(x, f))}”. O gabarito vai depois, quando você juntar o da banca.</span></span></div>`}
+    ${f.repoProva ? `<p class="repo-ok">📚 O caderno desta prova já está no repositório (“${esc(f.repoProva.nome)}”). Para corrigir, junte só se quiser trocar as fotos.</p>` : `<div class="ia-repo"><input type="checkbox" id="rsRepo" ${resAtual.repo === false ? "" : "checked"}><span><b>📚 Guardar o caderno no repositório de provas</b><br><span class="note">O app junta as fotos num PDF e envia como “${esc(nomeRepoProva(x, f))}”. O gabarito vai depois, quando você juntar o da banca.</span></span></div>`}
     <p class="note" id="rsIAst" style="margin:4px 0 0;font-size:12px">${jb && jb.estado === "erro" && jb.msg ? esc(jb.msg) : n ? `${n} arquivo${n > 1 ? "s" : ""} pronto${n > 1 ? "s" : ""} · toque em “Corrigir com o Gemini” (leva de 5 a 8 minutos).` : resAtual.refazer ? "Para corrigir de novo, junte outra vez as fotos (ou o PDF) do caderno: as da correção anterior foram apagadas quando você salvou o resultado." : "Primeiro, junte as fotos (ou o PDF) do caderno com as suas marcações em “Caderno e rascunho do gabarito”; depois toque em “Corrigir com o Gemini”."}</p>`;
   $("rsDocsBt").onclick = () => $("rsDocs").click();
   if ($("rsRepo")) $("rsRepo").onchange = () => { resAtual.repo = $("rsRepo").checked; };
@@ -547,10 +547,12 @@ function corpoCorrecao(ia, gab, f) {
     return `<p class="note" style="color:var(--ink)">Analisadas ${v.length} de ${divs.length}: banca certa em ${c("banca")}, IA certa em ${c("ia")}${c("duvida") ? `, dúvida em ${c("duvida")}` : ""}.${pts > 0 ? ` <b>Se os recursos forem aceitos: +${pts} ponto${pts > 1 ? "s" : ""}.</b>` : ""} Toque nas linhas com ⚖️ para ver a análise.</p>`; };
   const rp = f && ((itens.flatMap(z => z.fases || []).find(y => y.uid === f.uid)) || f).repoProva;
   const quadroDiv = gab && divs.length ? `<div class="ia-conf" id="iaDivBox"><h4>Divergências IA × banca <span class="note">(${divs.length})</span></h4>
-      <p class="note">O Gemini reavalia as questões em que o gabarito dele difere do da banca, diz quem está certo e, quando a banca parece errada, monta o fundamento do recurso. ${rp ? `Ele lê o caderno guardado no repositório (“${esc(rp.nome)}”).` : "Junte as fotos do caderno de questões."}</p>
-      ${resumoAn()}<div class="ia-linha">${rp ? `<button type="button" class="mini-bt" id="iaDivRepo">⚖️ ${Object.keys(an).length ? "Analisar de novo" : "Analisar divergências"}</button><button type="button" class="mini-bt" id="iaDivBt">📎 ou juntar fotos</button>` : `<button type="button" class="mini-bt" id="iaDivBt">⚖️ ${Object.keys(an).length ? "Analisar de novo" : "Analisar divergências"} (juntar fotos)</button>`}<input type="file" id="iaDivArq" accept="image/*,application/pdf,.pdf" multiple hidden></div>
+      <p class="note">O Gemini reavalia as questões em que o gabarito dele difere do da banca, diz quem está certo e, quando a banca parece errada, monta o fundamento do recurso. ${rp ? "" : "Junte as fotos ou o PDF do caderno de questões."}</p>
+      ${rp ? `<p class="repo-ok">📚 O caderno desta prova já está no repositório (“${esc(rp.nome)}”). Não precisa juntar de novo: basta tocar em ⚖️ ${Object.keys(an).length ? "Analisar de novo" : "Analisar divergências"}.</p>` : `<p class="repo-nao">O caderno desta prova ainda não está no repositório.</p>`}
+      ${resumoAn()}<div class="ia-linha">${rp ? `<button type="button" class="mini-bt" id="iaDivRepo">⚖️ ${Object.keys(an).length ? "Analisar de novo" : "Analisar divergências"}</button><button type="button" class="mini-bt" id="iaDivBt">📎 trocar o caderno</button>` : `<button type="button" class="mini-bt" id="iaDivBt">⚖️ ${Object.keys(an).length ? "Analisar de novo" : "Analisar divergências"} (juntar fotos)</button>`}<input type="file" id="iaDivArq" accept="image/*,application/pdf,.pdf" multiple hidden></div>
       ${rp ? "" : `<div class="ia-repo"><input type="checkbox" id="iaDivGuardar" checked><span><b>📚 Guardar também o caderno no repositório de provas</b><br><span class="note">Assim, da próxima vez, não precisa juntar as fotos.</span></span></div>`}
-      <p class="note" id="iaDivSt"></p></div>` : "";
+      <div class="ia-linha" id="iaDivProntos" hidden><span class="note" id="iaDivQtd"></span><button type="button" class="mini-ia" id="iaDivIr">⚖️ Analisar</button></div>
+      <p class="note" id="iaDivSt">${divJob && divJob.uid === (f && f.uid) ? textoDivJob() : ""}</p></div>` : "";
   const tabela = lista => `<table class="ia-resp"><tr><th>Nº</th><th>Você</th><th>IA</th>${gab ? "<th>Banca</th>" : ""}</tr>${lista.map(q => `<tr data-iagrade="${q.n}" class="${ref(q) ? (certa(q) ? "v" : "x") : ""}"><td>${q.n}${an[q.n] && an[q.n].quem !== "banca" ? "⚖️" : ""}</td><td><b>${esc(q.s || "—")}</b></td><td>${esc(q.g || "—")}</td>${gab ? `<td>${esc(gab.resp[q.n] === "X" ? "anul." : gab.resp[q.n] || "—")}</td>` : ""}</tr>`).join("")}</table>`;
   return `${(ia.faltando || []).length ? `<div class="note crit"><div><b>Questões não corrigidas:</b> ${ia.faltando.length > 12 ? ia.faltando.length + " questões" : ia.faltando.join(", ")}. A IA não conseguiu ler essas questões nas fotos; a nota acima não conta com elas.</div></div>` : ""}
     ${pend.length ? `<div class="ia-conf"><h4>Confirme suas respostas <span class="note">(${pend.length} pendente${pend.length > 1 ? "s" : ""})</span></h4><p class="note">A leitura das fotos ficou em dúvida nestas questões. Escolha a letra que você marcou.</p>
@@ -661,6 +663,120 @@ function htmlAnalise(q, gab, a) {
     <b>Por quê:</b> ${esc(a.porque || "")}
     ${a.quem !== "banca" && a.recurso ? `<br><b>Fundamento para recurso${a.pedido === "anular" ? " (anulação)" : a.certa ? ` (alterar para ${esc(a.certa)})` : ""}:</b> ${esc(a.recurso)}` : ""}<span class="note">${efTxt}</span></div>`;
 }
+// ---------- análise das divergências no servidor (segue com o app fechado; selo próprio) ----------
+let divJob = null, iaVista = null;
+const chaveDiv = (id, uid) => `mc-divjob:${(usuarioAtual && usuarioAtual.email) || ""}:${id}:${uid}`;
+function gravarDivJob() { try { if (divJob) localStorage.setItem(chaveDiv(divJob.id, divJob.uid), JSON.stringify(divJob)); } catch (e) {} }
+function apagarDivJob() { try { if (divJob) localStorage.removeItem(chaveDiv(divJob.id, divJob.uid)); } catch (e) {} divJob = null; desenharSeloDiv(); }
+function textoDivJob() {
+  const j = divJob; if (!j) return "";
+  const n = j.grupos.length, k = j.feitos.length;
+  if (j.estado === "erro") return `Análise interrompida: ${k} de ${n} partes prontas. ${j.erro || ""} Toque em “▶ continuar” no selo ou em “Analisar de novo”.`;
+  if (j.estado === "pronto") return "Pronto: divergências analisadas.";
+  return `Analisando no servidor… parte ${Math.min(k + 1, n)} de ${n} · pode minimizar ou fechar o app`;
+}
+const pegaVista = () => {   // a correção que está (ou estava) na tela para esta análise
+  const j = divJob; if (!j) return null;
+  if (iaVista && iaVista.f.uid === j.uid) return iaVista;
+  const x = itens.find(z => z.id === j.id), f = x && (x.fases || []).find(z => z.uid === j.uid);
+  return f && f.ia && f.gab ? { x, f, ia: f.ia, gab: f.gab, podeUsar: false } : null;
+};
+function desenharSeloDiv() {
+  let el = $("divSelo"); const j = divJob;
+  const naTela = j && $("dlgIA") && $("dlgIA").open && iaVista && iaVista.f.uid === j.uid;
+  if (!j || naTela) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement("div"); el.id = "divSelo"; document.body.appendChild(el); }
+  el.style.bottom = $("iaSelo") ? "112px" : "";
+  const n = j.grupos.length, k = j.feitos.length, onde = `${esc(siglaCurta(j.nome))} · ${esc(String(j.fase).replace(/\s*[–-].*$/, ""))}`;
+  if (j.estado === "pronto") { el.className = "ia-selo ok"; el.innerHTML = `<div class="r"><b>✓ Divergências analisadas</b><button type="button" data-dvver>ver</button></div><div class="r"><small>${onde}</small></div>`; }
+  else if (j.estado === "erro") { el.className = "ia-selo erro"; el.innerHTML = `<div class="r"><b>⏸ Análise interrompida</b><span class="bts"><button type="button" data-dvver>abrir</button><button type="button" class="cont" data-dvcont>▶ continuar</button></span></div><div class="r"><small>${onde}</small><small>${k} de ${n} partes prontas</small></div>`; }
+  else { el.className = "ia-selo"; el.innerHTML = `<div class="r"><b>⚖️ Analisando divergências</b><button type="button" data-dvver>abrir</button></div><div class="r"><small>${onde}</small><small>parte ${Math.min(k + 1, n)} de ${n} · no servidor</small></div>`; }
+  el.querySelector("[data-dvver]").onclick = () => {
+    const v = pegaVista(); if (!v) { toast("Abra a correção desta fase para ver a análise."); return; }
+    if (j.estado === "pronto") apagarDivJob();
+    $("dlgVer") && $("dlgVer").open && $("dlgVer").close();
+    verCorrecaoIA(v.x, v.f, v.ia, v.podeUsar, v.gab); desenharSeloDiv();
+  };
+  const ct = el.querySelector("[data-dvcont]"); if (ct) ct.onclick = () => retomarDivJob();
+}
+async function retomarDivJob() {
+  if (!divJob) return;
+  divJob.estado = "rodando"; divJob.erro = ""; gravarDivJob(); desenharSeloDiv(); atualizaDivTela();
+  try { await postLongo({ acao: "iaLoteRetomar", id: divJob.srvId }, 60000); } catch (e) {}
+  acompanharDiv();
+}
+function atualizaDivTela() { const st = $("iaDivSt"); if (st && iaVista && divJob && iaVista.f.uid === divJob.uid) st.textContent = textoDivJob(); }
+function juntaAnalises(gab, lista, validos) {
+  gab.analise = gab.analise || {}; let novos = 0;
+  for (const a of lista || []) { const n = +a.n; if (!validos.includes(n)) continue; novos++;
+    gab.analise[n] = { certa: String(a.certa || "").toUpperCase().slice(0, 1), quem: ["ia", "banca", "duvida"].includes(a.quem) ? a.quem : "duvida", seguranca: a.seguranca || "", porque: String(a.porque || ""), pedido: a.pedido === "anular" ? "anular" : a.pedido === "alterar" ? "alterar" : "", recurso: String(a.recurso || "") }; }
+  return novos;
+}
+let acompanhandoDiv = false;
+async function acompanharDiv() {
+  if (acompanhandoDiv || !divJob) return; acompanhandoDiv = true;
+  const espera = ms => new Promise(r => setTimeout(r, ms)); let falhas = 0;
+  try {
+    while (divJob && divJob.estado === "rodando") {
+      let st;
+      try { st = await postLongo({ acao: "iaLoteStatus", id: divJob.srvId }, 60000); falhas = 0; }
+      catch (e) { if (++falhas >= 6) { divJob.estado = "erro"; divJob.erro = "Sem conexão com o servidor (a análise continua lá)."; break; } await espera(10000); continue; }
+      if (!st.ok) { divJob.estado = "erro"; divJob.erro = st.erro || ""; break; }
+      const v = pegaVista();
+      (st.res || []).forEach((res, k) => {
+        if (!res || divJob.feitos.includes(k)) return;
+        if (v) juntaAnalises(v.gab, res.analises, divJob.grupos[k]);
+        divJob.feitos.push(k);
+      });
+      if (v && !v.podeUsar) persistirCorrecao(v.x, v.f, v.ia, v.gab);
+      if (st.estado === "pronto") divJob.estado = "pronto";
+      else if (st.estado === "erro") { divJob.estado = "erro"; divJob.erro = `${(st.falhos || []).length} parte(s) não responderam (${st.erro || "falha na IA"}).`; }
+      gravarDivJob(); desenharSeloDiv(); atualizaDivTela();
+      if (divJob.estado !== "rodando") break;
+      await espera(10000);
+    }
+  } finally {
+    acompanhandoDiv = false; gravarDivJob(); desenharSeloDiv();
+    const v = pegaVista();
+    if (v && $("dlgIA").open && iaVista && divJob && iaVista.f.uid === divJob.uid) {
+      const y = $("iaConteudo").closest(".dlg") || $("iaConteudo"), topo = y.scrollTop;
+      verCorrecaoIA(v.x, v.f, v.ia, v.podeUsar, v.gab); y.scrollTop = topo;
+      if (divJob && divJob.estado === "pronto") apagarDivJob();
+    }
+  }
+}
+// inicia no servidor, lendo o caderno do repositório. false = o Apps Script não tem isso (analisa no aparelho)
+async function divNoServidor(x, f, ia, gab) {
+  const prova = await idCadernoRepo(x, f); if (!prova) return false;
+  const divs = divergenciasIA(ia, gab), grupos = [], prompts = [];
+  for (let k = 0; k < divs.length; k += 4) grupos.push(divs.slice(k, k + 4).map(q => q.n));
+  grupos.forEach(g => {
+    const lista = g.map(n => { const q = ia.questoes.find(z => z.n === n); return `${n} (IA ${q.g}, banca ${gab.resp[n]}, candidato ${q.s || "em branco"}${q.m ? ", " + q.m : ""})`; }).join("; ");
+    prompts.push(`Você é professor experiente de cursinho para concursos (${x.cargo || "cargo"} – ${x.nome}${x.banca ? ", banca " + x.banca : ""}). O arquivo anexo é o caderno de questões da prova objetiva.
+Nas questões da lista abaixo, o gabarito que você (IA) montou diverge do gabarito ${gab.tipo} da banca. Para cada questão da lista, localize-a no caderno, leia o enunciado e TODAS as alternativas e reavalie com rigor e honestidade. Não defenda a resposta da IA por teimosia: a banca costuma estar certa. Só diga que a banca errou se houver fundamento sólido (texto de lei, súmula, tese de repercussão geral ou repetitivo, jurisprudência pacífica, doutrina majoritária, erro material, duas alternativas corretas ou nenhuma correta). Se for tema controvertido, use "duvida".
+Lista: ${lista}.
+Responda SOMENTE JSON: {"analises":[{"n":número,"certa":"letra que você considera correta","quem":"banca" | "ia" | "duvida","seguranca":"alta" | "media" | "baixa","porque":"2 a 4 frases explicando, citando o fundamento (artigo, súmula, julgado)","pedido":"alterar" | "anular" | "","recurso":"se quem for ia ou duvida: fundamentos objetivos do recurso em 3 a 5 frases, no tom de recurso administrativo; senão vazio"}]}`);
+  });
+  const r = await postLongo({ acao: "iaLoteIniciar", prova, prompts, temperatura: 0.2 }, 90000);
+  if (!r.ok) { if (/desconhecida/i.test(r.erro || "")) return false; throw new Error(r.erro || "o servidor não aceitou a análise"); }
+  const i = x.fases.findIndex(z => z.uid === f.uid);
+  divJob = { id: x.id, uid: f.uid, nome: x.nome, fase: f.nome || `Fase ${i + 1}`, srvId: r.id, grupos, feitos: [], estado: "rodando", erro: "" };
+  gravarDivJob(); desenharSeloDiv(); atualizaDivTela();
+  acompanharDiv();
+  return true;
+}
+// ao abrir o app: análise que estava no servidor volta a ser acompanhada (ou aparece no selo, se parou)
+function retomarDivAoAbrir() {
+  try {
+    const pre = `mc-divjob:${(usuarioAtual && usuarioAtual.email) || ""}:`;
+    for (let k = 0; k < localStorage.length; k++) {
+      const ch = localStorage.key(k); if (!ch || !ch.startsWith(pre)) continue;
+      const j = JSON.parse(localStorage.getItem(ch) || "null"); if (!j || !itens.some(z => z.id === j.id)) continue;
+      divJob = j; desenharSeloDiv(); if (j.estado === "rodando") acompanharDiv(); return;
+    }
+  } catch (e) {}
+}
+setTimeout(() => { const t = setInterval(() => { if (typeof itens !== "undefined" && itens.length && usuarioAtual) { clearInterval(t); retomarDivAoAbrir(); } }, 2000); }, 3500);
 async function analisarDivergencias(x, f, ia, gab, podeUsar, doRepo) {
   const inp = $("iaDivArq"), docs = doRepo ? [] : [...inp.files]; inp.value = ""; if (!doRepo && !docs.length) return;
   const guardar = !doRepo && $("iaDivGuardar") && $("iaDivGuardar").checked;
@@ -668,6 +784,11 @@ async function analisarDivergencias(x, f, ia, gab, podeUsar, doRepo) {
   const bt = $("iaDivBt"); if (bt) bt.disabled = true;
   const aviso = t => { if (st()) st().textContent = t; };
   try {
+    if (divJob && divJob.estado === "rodando") { aviso("Já há uma análise em andamento."); return; }
+    if (divJob) apagarDivJob();
+    // fotos novas com "guardar no repositório": vão ao repositório primeiro, e a análise roda no servidor
+    if (!doRepo && guardar) { aviso("📚 Guardando o caderno no repositório…"); try { await guardarCadernoNoRepo(x, f, docs); doRepo = true; } catch (e) { toast("Não consegui guardar o caderno no repositório: " + e.message); } }
+    if (doRepo) { aviso("Enviando a análise ao servidor…"); if (await divNoServidor(x, f, ia, gab)) { ["iaDivBt", "iaDivRepo"].forEach(k => $(k) && ($(k).disabled = true)); if ($("iaMinDiv")) $("iaMinDiv").hidden = false; return; } }
     const lotes = [];
     if (doRepo) {
       // o texto das questões vem do repositório (lido uma vez e guardado; serve também para Provas anteriores)
@@ -689,7 +810,6 @@ async function analisarDivergencias(x, f, ia, gab, podeUsar, doRepo) {
       for (let k = 0; k < comTexto.length; k += 6) lotes.push({ texto: comTexto.slice(k, k + 6).map(txt).join("\n\n"), qs: comTexto.slice(k, k + 6) });
     } else {
       aviso("Preparando as fotos…");
-      if (guardar) { aviso("📚 Guardando o caderno no repositório…"); try { await guardarCadernoNoRepo(x, f, docs); } catch (e) { toast("Não consegui guardar o caderno no repositório: " + e.message); } aviso("Preparando as fotos…"); }
       const pdfs = docs.filter(d => /pdf/i.test(d.type) || /\.pdf$/i.test(d.name)), fotos = docs.filter(d => !pdfs.includes(d));
       const pf = await Promise.all(fotos.map(fotoLeve)), pp = await Promise.all(pdfs.map(fotoParaParte));
       for (let k = 0; k < pf.length; k += 2) lotes.push({ partes: pf.slice(Math.max(0, k - 1), k + 2), qs: divs });
@@ -716,7 +836,7 @@ ${lotes[i].texto ? "\n\n" + lotes[i].texto : "Não inclua questões que não apa
     verCorrecaoIA(x, f, ia, podeUsar, gab);
     aviso(sem.length ? `Pronto. Não achei ${doRepo ? "no caderno" : "nas fotos"} ${sem.length > 12 ? sem.length + " das questões" : "as questões " + sem.join(", ")}; junte as páginas delas e toque em “Analisar de novo”.` : "Pronto: todas as divergências analisadas.");
   } catch (e) { aviso("Não consegui terminar a análise: " + e.message + ". O que já foi analisado ficou salvo; tente de novo."); verCorrecaoIA(x, f, ia, podeUsar, gab); }
-  finally { if ($("iaDivBt")) $("iaDivBt").disabled = false; }
+  finally { if ($("iaDivBt") && !(divJob && divJob.estado === "rodando")) $("iaDivBt").disabled = false; }
 }
 // acertos pela banca, refeitos depois que você corrige uma marcação
 function recalcularGab(gab, ia) {
@@ -748,11 +868,12 @@ function aplicarGabNosCampos() {
   desenharBlocoIA();
 }
 function verCorrecaoIA(x, f, ia, podeUsar, gab) {
+  iaVista = { x, f, ia, podeUsar, gab }; setTimeout(desenharSeloDiv, 0);
   gab = gab || ((resAtual && resAtual.f === f) ? resAtual.gab : f.gab) || null;
   const tot = ia.total, acT = gab ? gab.acertos : ia.acertos, pct = tot ? Math.round(acT / tot * 1000) / 10 : 0, m = minimoPct(f);
   const margem = m !== null ? Math.round((pct - m) / 100 * tot) : null;
   $("iaConteudo").innerHTML = `
-    <div class="dlg-head"><div style="flex:1;min-width:0"><h2>${gab ? `Correção pelo gabarito ${gab.tipo === "definitivo" ? "definitivo" : "preliminar"} da banca` : "Correção pelo Gemini"}</h2><p class="sub">${esc(f.nome || "")} · ${esc(x.nome)}</p></div><button type="button" class="close" data-close aria-label="Fechar">×</button></div>
+    <div class="dlg-head"><div style="flex:1;min-width:0"><h2>${gab ? `Correção pelo gabarito ${gab.tipo === "definitivo" ? "definitivo" : "preliminar"} da banca` : "Correção pelo Gemini"}</h2><p class="sub">${esc(f.nome || "")} · ${esc(x.nome)}</p></div><button type="button" class="close min-ic" id="iaMinDiv" hidden aria-label="Minimizar" title="Minimizar">–</button><button type="button" class="close" data-close aria-label="Fechar">×</button></div>
     <div class="ia-resumo"><div class="ia-big">${acT} <span>de ${tot} (${fmtNum(pct)}%)</span></div>
       <div>${m !== null ? (pct >= m ? `<span class="chip ok">✓ atinge a nota mínima (${fmtNum(m)}%)</span>` : `<span class="chip warn">abaixo da nota mínima (${fmtNum(m)}%)</span>`) : ""}${margem !== null && Math.abs(margem) <= 3 ? ` <span class="chip warn">${margem >= 0 ? `margem de ${margem} ponto${margem === 1 ? "" : "s"}` : `falta${-margem > 1 ? "m" : ""} ${-margem} ponto${-margem > 1 ? "s" : ""}`}</span>` : ""}</div>
       <p class="note">${gab ? `Acertos contados com as letras que você marcou, lidas nas fotos do caderno. Se alguma letra sua estiver errada, toque na questão e corrija.` : "Estimativa da IA. Vale conferir quando sair o gabarito preliminar da banca."}</p></div>
@@ -781,8 +902,19 @@ function verCorrecaoIA(x, f, ia, podeUsar, gab) {
     if (aberta) { const g = $("iaConteudo").querySelector(`[data-iagrade="${aberta}"]`); if (g) g.click(); }
   });
   ligarFix();
-  if ($("iaDivBt")) { $("iaDivBt").onclick = () => $("iaDivArq").click(); $("iaDivArq").onchange = () => analisarDivergencias(x, f, ia, gab, podeUsar); }
+  if ($("iaDivBt")) {
+    $("iaDivBt").onclick = () => $("iaDivArq").click();
+    $("iaDivArq").onchange = () => {   // escolher o arquivo só prepara; a análise começa no botão
+      const n = $("iaDivArq").files.length; if (!n) return;
+      $("iaDivQtd").textContent = n === 1 ? `1 arquivo pronto (${$("iaDivArq").files[0].name})` : `${n} arquivos prontos`;
+      $("iaDivProntos").hidden = false;
+    };
+    $("iaDivIr").onclick = () => analisarDivergencias(x, f, ia, gab, podeUsar);
+  }
   if ($("iaDivRepo")) $("iaDivRepo").onclick = () => analisarDivergencias(x, f, ia, gab, podeUsar, true);
+  const rodandoAqui = divJob && divJob.uid === f.uid && divJob.estado === "rodando";
+  if (rodandoAqui) { ["iaDivBt", "iaDivRepo"].forEach(k => $(k) && ($(k).disabled = true)); }
+  const mn = $("iaMinDiv"); if (mn) { mn.hidden = !rodandoAqui; mn.onclick = () => $("dlgIA").close(); }
   if (!podeUsar) $("iaSalvar").onclick = () => {
     persistirCorrecao(x, f, ia, gab); $("dlgIA").close();
     if ($("dlgVer").open && !$("dlgRes").open) abrirVer(x.id);
@@ -921,3 +1053,12 @@ function fotoLeve(f) {
 
 // fechar a janela da fase com a correção em andamento só minimiza (vira o selo no canto)
 document.addEventListener("DOMContentLoaded", () => { const d = $("dlgRes"); if (d) d.addEventListener("close", () => { if (iaJob && iaJob.estado === "rodando" && !iaJob.min) { iaJob.min = true; desenharSeloIA(); } }); });
+
+document.addEventListener("DOMContentLoaded", () => { const d = $("dlgIA"); if (d) d.addEventListener("close", () => setTimeout(desenharSeloDiv, 0)); });
+
+// janela aberta (modal) deixa o resto da tela sem toque: o selo vai para dentro da janela de cima
+function lugarDosSelos() {
+  const ds = [...document.querySelectorAll("dialog[open]")], alvo = ds.length ? ds[ds.length - 1] : document.body;
+  ["iaSelo", "divSelo"].forEach(id => { const el = document.getElementById(id); if (el && el.parentNode !== alvo) alvo.appendChild(el); });
+}
+new MutationObserver(lugarDosSelos).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ["open"], childList: true });
