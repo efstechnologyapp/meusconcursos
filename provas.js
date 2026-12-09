@@ -185,7 +185,7 @@ function htmlEnvio(tipoPadrao) {
   if (c.envTipo) tipoPadrao = c.envTipo;
   const fc = c.envCargo || (tipoPadrao === "peca" ? lerProv("filtroPeca", {}) : lerProv("filtro", {})).cargo || "";
   const val = k => c[k] ? ` value="${esc(c[k])}"` : "";
-  const arqEsc = f => f ? `<span class="note env-esc">Escolhido: <b>${esc(f.name)}</b></span>` : "";
+  const arqEsc = () => "";
   return `<details class="est-det env-box" id="envBox"${envio.aberto ? " open" : ""}><summary>+ Enviar prova para o Drive</summary>
     <div class="env-grid">
       <label>Tipo<select id="envTipo">${[["objetiva", "Prova objetiva"], ["subjetiva", "Prova subjetiva"], ["peca", "Peça prática"]].map(([k, n]) => `<option value="${k}"${k === tipoPadrao ? " selected" : ""}>${n}</option>`).join("")}</select></label>
@@ -243,6 +243,7 @@ async function enviarParaDrive() {
       destino = r.pasta;
     }
     envio = { aberto: false, enviando: false, msg: "" };
+    ["envProva", "envGab"].forEach(id => { if ($(id)) $(id).value = ""; });   // enviado: os campos ficam vazios
     toast(`Enviado para ${destino}.`);
     if (igual) try { await arq("apagar", "prova:" + igual.id); } catch (e) {}   // a leitura antiga não vale para o arquivo novo
     const fl = tipo === "peca" ? lerProv("filtroPeca", {}) : lerProv("filtro", {});

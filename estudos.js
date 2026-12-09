@@ -317,7 +317,10 @@ function desenharEstudo(aba) {
   else if (aba === "revisar") corpo = htmlRevisar();
   else if (aba === "erros") corpo = htmlErros();
   else corpo = typeof htmlHistInfo === "function" ? htmlHistInfo() : htmlDesempenho();
+  // os campos de arquivo já escolhidos são os mesmos depois do redesenho (o navegador não deixa preenchê-los de novo)
+  const arqs = ["envProva", "envGab"].map(id => $(id)).filter(el => el && el.files && el.files.length);
   $("estudoConteudo").innerHTML = cabecalhoEstudo(aba) + `<div class="est-corpo">${corpo}</div>`;
+  arqs.forEach(el => { const novo = $(el.id); if (novo) novo.replaceWith(el); });
 }
 let estudoAba = "praticar";
 function htmlConfigEstudo() {
