@@ -465,26 +465,23 @@ function calcularIA(ia) {
   ia.conferir = ia.questoes.filter(q => q.c === "baixa").map(q => q.n);
   return ia;
 }
-// com o gabarito da banca: só você × banca (o Gemini fica de lado, só como nota dentro de cada questão)
-function corpoBanca(ia, gab) {
-  const banca = q => gab.resp[q.n], letra = b => b === "X" ? "anulada" : b || "—";
-  const certa = q => banca(q) === "X" || (banca(q) && q.s === banca(q));
-  const linha = q => `<details class="ia-q"><summary><b>${q.n}</b> Você ${esc(q.s || "—")} · Banca ${esc(letra(banca(q)))} ${certa(q) ? `<span class="v">✓</span>` : `<span class="x">✗</span>`}${gab.recurso.includes(q.n) ? ` <span class="note">· recurso sugerido</span>` : ""}</summary>
-    <div class="ia-fix"><span class="note">Você marcou:</span><span class="ia-letras">${"ABCDE".split("").map(L => `<button type="button" data-iafix="${q.n}" data-l="${L}" class="${q.s === L ? "sel" : ""}">${L}</button>`).join("")}</span></div>
-    <p class="note">${esc(q.m ? q.m + ". " : "")}O Gemini achava ${esc(q.g || "—")}.${q.fu ? " " + esc(q.fu) : ""}</p></details>`;
-  const comB = ia.questoes.filter(q => banca(q)), erros = comB.filter(q => !certa(q)), pm = {};
-  comB.forEach(q => { const k = q.m || "Outras"; pm[k] = pm[k] || [0, 0]; pm[k][1]++; if (certa(q)) pm[k][0]++; });
+// uma tela só: nota, confirmações pendentes, por matéria e a tabela de respostas (você, IA e banca).
+// Cores: pela banca quando houver gabarito; antes disso, pelo gabarito da IA.
+function corpoCorrecao(ia, gab) {
+  const ref = q => gab ? gab.resp[q.n] : q.g;
+  const certa = q => { const r = ref(q); return r === "X" || (!!r && q.s === r); };
+  const pm = {};
+  ia.questoes.forEach(q => { if (!ref(q)) return; const k = q.m || "Outras"; pm[k] = pm[k] || [0, 0]; pm[k][1]++; if (certa(q)) pm[k][0]++; });
   const pend = ia.duvidaMarc.filter(n => !(ia.questoes.find(q => q.n === n) || {}).ok);
-  return `${pend.length ? `<div class="ia-conf"><h4>Confirme suas respostas <span class="note">(${pend.length} pendente${pend.length > 1 ? "s" : ""})</span></h4><p class="note">A leitura das fotos ficou em dúvida nestas questões. Escolha a letra que você marcou.</p>
+  const metade = Math.ceil(ia.questoes.length / 2);
+  const tabela = lista => `<table class="ia-resp"><tr><th>Nº</th><th>Você</th><th>IA</th>${gab ? "<th>Banca</th>" : ""}</tr>${lista.map(q => `<tr data-iagrade="${q.n}" class="${ref(q) ? (certa(q) ? "v" : "x") : ""}"><td>${q.n}</td><td><b>${esc(q.s || "—")}</b></td><td>${esc(q.g || "—")}</td>${gab ? `<td>${esc(gab.resp[q.n] === "X" ? "anul." : gab.resp[q.n] || "—")}</td>` : ""}</tr>`).join("")}</table>`;
+  return `${(ia.faltando || []).length ? `<div class="note crit"><div><b>Questões não corrigidas:</b> ${ia.faltando.length > 12 ? ia.faltando.length + " questões" : ia.faltando.join(", ")}. A IA não conseguiu ler essas questões nas fotos; a nota acima não conta com elas.</div></div>` : ""}
+    ${pend.length ? `<div class="ia-conf"><h4>Confirme suas respostas <span class="note">(${pend.length} pendente${pend.length > 1 ? "s" : ""})</span></h4><p class="note">A leitura das fotos ficou em dúvida nestas questões. Escolha a letra que você marcou.</p>
       ${pend.map(n => `<div class="ia-conf-l"><div><b>Questão ${n}</b></div><div class="ia-letras">${"ABCDE".split("").map(L => `<button type="button" data-iaconf="${n}" data-l="${L}">${L}</button>`).join("")}</div></div>`).join("")}</div>` : ""}
-    <div><h4>Seus erros pela banca <span class="note">(${erros.length})</span></h4>${erros.map(linha).join("") || `<p class="note">Nenhum erro.</p>`}</div>
-    ${gab.anuladas.length || gab.recurso.length ? `<p class="note" style="color:var(--ink)">${gab.anuladas.length ? `Anuladas (contam como acerto): ${gab.anuladas.join(", ")}. ` : ""}${gab.recurso.length ? `Recurso sugerido: ${gab.recurso.join(", ")}.` : ""}</p>` : ""}
     <div><h4>Por matéria</h4><table class="ia-tab">${Object.entries(pm).map(([m, [a, n]]) => `<tr><td>${esc(m)}</td><td>${a} / ${n}</td></tr>`).join("")}</table></div>
-    <div><h4>Suas marcações <span class="note">(lidas nas fotos)</span></h4><p class="note">Confira com o seu caderno. Se alguma letra estiver errada, toque nela e corrija.</p>
-      <div class="ia-grade">${ia.questoes.map(q => `<button type="button" data-iagrade="${q.n}" class="${banca(q) ? (certa(q) ? "v" : "x") : ""}"><small>${q.n}</small>${esc(q.s || "—")}</button>`).join("")}</div>
-      <div id="iaGradeEd"></div></div>
-    <div><h4>Respostas do Gemini <span class="note">(${comB.filter(q => banca(q) === "X" || q.g === banca(q)).length} de ${comB.length} iguais à banca)</span></h4><p class="note">O gabarito que o Gemini montou antes do da banca. Verde: igual à banca; vermelho: diferente.</p>
-      <div class="ia-grade gem">${ia.questoes.map(q => `<span class="${banca(q) ? (banca(q) === "X" || q.g === banca(q) ? "v" : "x") : ""}"><small>${q.n}</small>${esc(q.g || "—")}</span>`).join("")}</div></div>`;
+    <div><h4>Tabela de respostas</h4><p class="note">Você (lida nas fotos), IA (gabarito do Gemini)${gab ? " e Banca" : ""}. Verde: acerto; vermelho: erro ${gab ? "pelo gabarito da banca" : "pelo gabarito da IA, até você juntar o da banca"}. Toque numa linha para corrigir a sua letra.${gab && gab.anuladas.length ? ` Anuladas contam como acerto.` : ""}${gab && gab.recurso.length ? ` <b>Recurso sugerido:</b> ${gab.recurso.join(", ")}.` : ""}</p>
+      <div class="ia-resp-2">${tabela(ia.questoes.slice(0, metade))}${tabela(ia.questoes.slice(metade))}</div>
+      <div id="iaGradeEd" class="ia-resp-ed" hidden></div></div>`;
 }
 // acertos pela banca, refeitos depois que você corrige uma marcação
 function recalcularGab(gab, ia) {
@@ -505,29 +502,19 @@ function verCorrecaoIA(x, f, ia, podeUsar, gab) {
   gab = gab || ((resAtual && resAtual.f === f) ? resAtual.gab : f.gab) || null;
   const tot = ia.total, acT = gab ? gab.acertos : ia.acertos, pct = tot ? Math.round(acT / tot * 1000) / 10 : 0, m = minimoPct(f);
   const margem = m !== null ? Math.round((pct - m) / 100 * tot) : null;
-  const erradas = ia.questoes.filter(q => q.s && q.s !== "?" && q.s !== q.g);
-  const qHTML = q => `<details class="ia-q"><summary><b>${q.n}</b> Sua ${esc(q.s || "—")} · Gemini ${esc(q.g)}${gab && gab.resp[q.n] ? ` · Banca ${esc(gab.resp[q.n] === "X" ? "anulada" : gab.resp[q.n])}` : ""} ${q.s === ((gab && gab.resp[q.n] && gab.resp[q.n] !== "X") ? gab.resp[q.n] : q.g) || (gab && gab.resp[q.n] === "X") ? `<span class="v">✓</span>` : `<span class="x">✗</span>`}${gab && gab.recurso.includes(q.n) ? ` <span class="note">· recurso sugerido</span>` : ""}${q.c === "baixa" ? ` <span class="note">· confiança baixa</span>` : ""}</summary><div class="ia-fix"><span class="note">Você marcou:</span><span class="ia-letras">${"ABCDE".split("").map(L => `<button type="button" data-iafix="${q.n}" data-l="${L}" class="${q.s === L ? "sel" : ""}">${L}</button>`).join("")}</span></div><p class="note">${esc(q.m ? q.m + ". " : "")}${esc(q.fu || "")}</p></details>`;
-  const corpoGemini = () => `
-    ${(ia.faltando || []).length ? `<div class="note crit"><div><b>Questões não corrigidas:</b> ${ia.faltando.length > 12 ? ia.faltando.length + " questões" : ia.faltando.join(", ")}. A IA não conseguiu ler essas questões nas fotos; a nota acima não conta com elas. Use “Corrigir de novo” com fotos mais nítidas dessas páginas.</div></div>` : ""}
-    ${ia.duvidaMarc.length ? `<div class="ia-conf"><h4>Confirme suas respostas <span class="note">(${ia.duvidaMarc.filter(n => !(ia.questoes.find(q => q.n === n) || {}).ok).length} de ${ia.duvidaMarc.length} pendentes)</span></h4><p class="note">A leitura das fotos ficou em dúvida nestas questões. Escolha a letra que você marcou; a nota é recalculada na hora.</p>
-      ${ia.duvidaMarc.map(n => { const q = ia.questoes.find(z => z.n === n) || {}; return `<div class="ia-conf-l${q.ok ? " ok" : ""}"><div><b>Questão ${n}</b><br><span class="note">${esc(q.ok ? `✓ confirmada por você: ${q.s}` : q.motivo || "leitura duvidosa")}</span></div><div class="ia-letras">${"ABCDE".split("").map(L => `<button type="button" data-iaconf="${n}" data-l="${L}" class="${q.ok && q.s === L ? "sel" : ""}">${L}</button>`).join("")}</div></div>`; }).join("")}</div>` : ""}
-    ${ia.conferir.length ? `<div><h4>Questões para conferir (confiança baixa)</h4>${ia.questoes.filter(q => ia.conferir.includes(q.n)).map(qHTML).join("")}</div>` : ""}
-    <div><h4>Por matéria</h4><table class="ia-tab">${ia.materias.map(r => `<tr><td>${esc(r.m)}</td><td>${r.a} / ${r.n}</td></tr>`).join("")}</table></div>
-    <div><h4>Suas respostas × Gemini <span class="note">(${erradas.length} diferentes)</span></h4>${erradas.map(qHTML).join("") || `<p class="note">Nenhuma diferença.</p>`}
-      <details class="ia-q todas"><summary class="note">Ver todas as ${ia.questoes.length} questões · toque numa para corrigir a letra que você marcou</summary>${ia.questoes.map(qHTML).join("")}</details></div>
-    ${gab ? `<div><h4>Gabarito ${gab.tipo} da banca</h4><p class="note" style="color:var(--ink)"><b>${gab.acertos} acertos</b>${gab.recurso.length ? ` · recurso sugerido: ${gab.recurso.join(", ")}` : " · nenhum recurso sugerido"}${gab.anuladas.length ? ` · anuladas: ${gab.anuladas.join(", ")}` : ""}</p></div>` : ""}`;
   $("iaConteudo").innerHTML = `
     <div class="dlg-head"><div style="flex:1;min-width:0"><h2>${gab ? `Correção pelo gabarito ${gab.tipo === "definitivo" ? "definitivo" : "preliminar"} da banca` : "Correção pelo Gemini"}</h2><p class="sub">${esc(f.nome || "")} · ${esc(x.nome)}</p></div><button type="button" class="close" data-close aria-label="Fechar">×</button></div>
     <div class="ia-resumo"><div class="ia-big">${acT} <span>de ${tot} (${fmtNum(pct)}%)</span></div>
       <div>${m !== null ? (pct >= m ? `<span class="chip ok">✓ atinge a nota mínima (${fmtNum(m)}%)</span>` : `<span class="chip warn">abaixo da nota mínima (${fmtNum(m)}%)</span>`) : ""}${margem !== null && Math.abs(margem) <= 3 ? ` <span class="chip warn">${margem >= 0 ? `margem de ${margem} ponto${margem === 1 ? "" : "s"}` : `falta${-margem > 1 ? "m" : ""} ${-margem} ponto${-margem > 1 ? "s" : ""}`}</span>` : ""}</div>
       <p class="note">${gab ? `Acertos contados com as letras que você marcou, lidas nas fotos do caderno. Se alguma letra sua estiver errada, toque na questão e corrija.` : "Estimativa da IA. Vale conferir quando sair o gabarito preliminar da banca."}</p></div>
-    ${gab ? corpoBanca(ia, gab) : corpoGemini()}
+    ${corpoCorrecao(ia, gab)}
     <div class="actions" style="justify-content:space-between"><button type="button" class="mini-bt" id="iaPdf">📄 Baixar correção (PDF)</button><span style="display:flex;gap:8px">${podeUsar ? `<button type="button" id="iaFechar">Voltar</button><button type="button" class="primary" id="iaUsar">Usar este resultado</button>` : `<button type="button" data-close>Fechar</button>`}</span></div>`;
   $("iaPdf").onclick = () => imprimirCorrecao(x, f, ia, gab);
   $("iaConteudo").querySelectorAll("[data-iagrade]").forEach(bt => bt.onclick = () => {
     const n = +bt.dataset.iagrade, q = ia.questoes.find(z => z.n === n) || {}, ed = $("iaGradeEd");
     $("iaConteudo").querySelectorAll("[data-iagrade].sel").forEach(b => b.classList.remove("sel")); bt.classList.add("sel");
-    ed.innerHTML = `<div class="ia-conf-l"><div><b>Questão ${n}</b><br><span class="note">você marcou</span></div><div class="ia-letras">${"ABCDE".split("").map(L => `<button type="button" data-iafix="${n}" data-l="${L}" class="${q.s === L ? "sel" : ""}">${L}</button>`).join("")}</div></div>`;
+    ed.hidden = false; ed.innerHTML = `<div class="ia-conf-l"><div><b>Questão ${n}</b><br><span class="note">você marcou</span></div><div class="ia-letras">${"ABCDE".split("").map(L => `<button type="button" data-iafix="${n}" data-l="${L}" class="${q.s === L ? "sel" : ""}">${L}</button>`).join("")}<button type="button" class="ia-resp-x" data-iaedfecha aria-label="Fechar">×</button></div></div>`;
+    ed.querySelector("[data-iaedfecha]").onclick = () => { ed.hidden = true; bt.classList.remove("sel"); };
     ligarFix();
   });
   const ligarFix = () => $("iaConteudo").querySelectorAll("[data-iaconf],[data-iafix]").forEach(bt => bt.onclick = () => {
