@@ -160,7 +160,7 @@ function salvarResultadoFase() {
 }
 document.addEventListener("click", e => {
   const v = e.target.closest("[data-iaver]");
-  if (v && v.closest("#verConteudo")) { const x = itens.find(z => z.id === $("verConteudo").dataset.id), f = x && x.fases[+v.dataset.iaver]; if (f && f.ia) verCorrecaoIA(x, f, f.ia, false); return; }
+  if (v && v.closest("#verConteudo")) { const x = itens.find(z => z.id === $("verConteudo").dataset.id), f = x && x.fases[+v.dataset.iaver]; if (f && f.ia) verCorrecaoIA(x, f, f.ia, false, f.gab || null); return; }
   const b = e.target.closest("[data-resfase]");
   if (b && b.closest("#verConteudo")) abrirResultadoFase($("verConteudo").dataset.id, +b.dataset.resfase);
 });
@@ -489,6 +489,20 @@ function recalcularGab(gab, ia) {
   for (const q of ia.questoes) { const b = gab.resp[q.n]; if (!b) continue; if (b === "X" || q.s === b) ac++; else if (q.s && q.s === q.g && q.c === "alta") rec.push(q.n); }
   gab.acertos = ac; gab.recurso = rec;
 }
+// grava a correção (suas letras, acertos e nota) na fase do concurso, sem depender da janela da fase
+function persistirCorrecao(x0, f0, ia, gab) {
+  const x = itens.find(z => z.id === x0.id), f = x && (x.fases || []).find(z => z.uid === f0.uid); if (!f) return;
+  f.ia = ia; if (gab) f.gab = gab;
+  const usaGab = gab && f.fonte !== "oficial", usaIA = !gab && f.fonte === "ia";
+  if (usaGab || usaIA) {
+    const ac = usaGab ? gab.acertos : ia.acertos, tot = ia.total, escala = String(f.criterio || "").match(/de (\d+) pontos/);
+    if (usaGab) f.fonte = gab.tipo;
+    f.acertos = ac; f.nota = String(escala && tot ? Math.round(ac * (+escala[1]) / tot * 100) / 100 : ac).replace(".", ",");
+    if (usaGab && (!f.obs || /^Recurso sugerido:/.test(f.obs))) f.obs = gab.recurso.length ? `Recurso sugerido: questões ${gab.recurso.join(", ").replace(/, (\d+)$/, " e $1")} (a banca diverge da sua resposta, que o Gemini considera certa).` : "";
+  }
+  if ($("dlgRes").open && $("rsObs") && (!$("rsObs").value || /^Recurso sugerido:/.test($("rsObs").value))) $("rsObs").value = f.obs || "";
+  x.atualizado = new Date().toISOString(); salvar(); render();
+}
 function aplicarGabNosCampos() {
   const g = resAtual.gab, f = resAtual.f, tot = resAtual.ia.total, escala = String(f.criterio || "").match(/de (\d+) pontos/);
   $("rsFonte").value = g.tipo;
@@ -508,7 +522,7 @@ function verCorrecaoIA(x, f, ia, podeUsar, gab) {
       <div>${m !== null ? (pct >= m ? `<span class="chip ok">✓ atinge a nota mínima (${fmtNum(m)}%)</span>` : `<span class="chip warn">abaixo da nota mínima (${fmtNum(m)}%)</span>`) : ""}${margem !== null && Math.abs(margem) <= 3 ? ` <span class="chip warn">${margem >= 0 ? `margem de ${margem} ponto${margem === 1 ? "" : "s"}` : `falta${-margem > 1 ? "m" : ""} ${-margem} ponto${-margem > 1 ? "s" : ""}`}</span>` : ""}</div>
       <p class="note">${gab ? `Acertos contados com as letras que você marcou, lidas nas fotos do caderno. Se alguma letra sua estiver errada, toque na questão e corrija.` : "Estimativa da IA. Vale conferir quando sair o gabarito preliminar da banca."}</p></div>
     ${corpoCorrecao(ia, gab)}
-    <div class="actions" style="justify-content:space-between"><button type="button" class="mini-bt" id="iaPdf">📄 Baixar correção (PDF)</button><span style="display:flex;gap:8px">${podeUsar ? `<button type="button" id="iaFechar">Voltar</button><button type="button" class="primary" id="iaUsar">Usar este resultado</button>` : `<button type="button" data-close>Fechar</button>`}</span></div>`;
+    <div class="actions" style="justify-content:space-between"><button type="button" class="mini-bt" id="iaPdf">📄 Baixar correção (PDF)</button><span style="display:flex;gap:8px">${podeUsar ? `<button type="button" id="iaFechar">Voltar</button><button type="button" class="primary" id="iaUsar">Usar este resultado</button>` : `<button type="button" class="primary" id="iaSalvar">Salvar</button>`}</span></div>`;
   $("iaPdf").onclick = () => imprimirCorrecao(x, f, ia, gab);
   $("iaConteudo").querySelectorAll("[data-iagrade]").forEach(bt => bt.onclick = () => {
     const n = +bt.dataset.iagrade, q = ia.questoes.find(z => z.n === n) || {}, ed = $("iaGradeEd");
@@ -522,6 +536,7 @@ function verCorrecaoIA(x, f, ia, podeUsar, gab) {
     const aberta = bt.dataset.iafix ? q.n : null;
     q.s = bt.dataset.l; q.ok = 1;
     calcularIA(ia); if (gab) { recalcularGab(gab, ia); if (resAtual && resAtual.gab === gab && $("dlgRes").open) aplicarGabNosCampos(); }
+    if (!podeUsar) persistirCorrecao(x, f, ia, gab);   // cada letra corrigida já fica salva na fase
     if (iaJob && iaJob.ia === ia) gravarJob(iaJob);   // a confirmação não se perde se o app fechar
     const y = $("iaConteudo").closest(".dlg") || $("iaConteudo"), topo = y.scrollTop;
     verCorrecaoIA(x, f, ia, podeUsar, gab);
@@ -530,6 +545,11 @@ function verCorrecaoIA(x, f, ia, podeUsar, gab) {
     if (aberta) { const g = $("iaConteudo").querySelector(`[data-iagrade="${aberta}"]`); if (g) g.click(); }
   });
   ligarFix();
+  if (!podeUsar) $("iaSalvar").onclick = () => {
+    persistirCorrecao(x, f, ia, gab); $("dlgIA").close();
+    if ($("dlgVer").open && !$("dlgRes").open) abrirVer(x.id);
+    toast("Correção salva.");
+  };
   if (podeUsar) {
     $("iaFechar").onclick = () => { $("dlgIA").close(); desenharBlocoIA(); };
     $("iaUsar").onclick = () => usarResultadoIA(ia);
