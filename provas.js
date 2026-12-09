@@ -404,14 +404,16 @@ async function iniciarSimulado(id, novas, ret) {
   sim = { it, novas, i: ret ? ret.i : 0, qs: [], total: 0, resp: {}, geradas: ret && ret.geradas ? ret.geradas : {}, impressa: ret ? ret.chave : "", carregando: "Preparando…" };
   desenharEstudo(it.tipo === "peca" ? "pecas" : "provas");
   try {
+    sim.t0 = Date.now();
     const g = await garantirQuestoes(it, t => { sim.carregando = t; desenharEstudo(estudoAba); });
+    if (!sim || sim.it.id !== it.id) return;   // cancelou: a leitura fica guardada para a próxima vez
     sim.carregando = ""; sim.qs = listaQs(it, g); sim.total = it.tipo === "subjetiva" ? sim.qs.length : g.total || sim.qs.length; sim.banca = g.banca;
     if (it.tipo === "subjetiva" && sim.qs.some(q => !q)) lerQuestoesFaltantes(it);
     if (novas) sim.modelos = embaralhar(sim.qs.filter(Boolean)).slice(0, 10);
     desenharEstudo(estudoAba);
     if (it.tipo === "objetiva") completarProva(it);
     if (novas && it.tipo !== "peca") { gerarNova(sim.i); gerarNova(sim.i + 1); }
-  } catch (e) { sim.carregando = ""; sim.erro = e.message; desenharEstudo(estudoAba); }
+  } catch (e) { if (!sim || sim.it.id !== it.id) return; sim.carregando = ""; sim.erro = e.message; desenharEstudo(estudoAba); }
 }
 // questão inédita no estilo da prova (a partir de uma questão original como modelo)
 async function gerarNova(k) {
@@ -432,11 +434,25 @@ function questaoAtual() {
   if (sim.novas) { const g = sim.geradas[sim.i]; return g && g.q ? g.q : null; }
   return sim.qs[sim.i] || null;
 }
+// espera da IA: contador ao vivo, aviso quando demora e botão para sair (o que já foi lido fica guardado)
+function htmlEsperaLeitura(txt, peca) {
+  if (!sim.t0) sim.t0 = Date.now();
+  return `<div class="espera-ia"><p class="note est-gerando">${esc(txt)} <b id="provRelogio">${fmtEspera(Date.now() - sim.t0)}</b></p>
+    <p class="note" id="provDemora"${Date.now() - sim.t0 > 75000 ? "" : " hidden"}>Está demorando mais que o normal: o Gemini deve estar sobrecarregado e o servidor do app está tentando outros modelos. O limite é de 5 minutos; se não vier, tente de novo daqui a pouco.</p>
+    <p class="note">A primeira leitura de cada ${peca ? "peça" : "prova"} pela IA costuma levar de 30 s a 2 minutos; depois fica guardada.</p>
+    <div class="actions" style="justify-content:flex-start"><button type="button" id="provSair">Cancelar</button></div></div>`;
+}
+const fmtEspera = ms => { const s = Math.floor(ms / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`; };
+setInterval(() => {
+  const el = document.getElementById("provRelogio"); if (!el || !sim || !sim.t0) return;
+  const ms = Date.now() - sim.t0; el.textContent = fmtEspera(ms);
+  const d = document.getElementById("provDemora"); if (d && ms > 75000) d.hidden = false;
+}, 1000);
 function htmlSimulado() {
   const s = sim, nTotal = s.novas ? 10 : (s.total || s.qs.length);
   const topo = `<div class="est-prog"><button type="button" class="mini" id="provSair">‹ Voltar às provas</button><span><b>${esc(s.it.nome)}</b></span>${s.novas ? `<span class="chip">questões inéditas no estilo da prova</span>` : ""}</div>`;
-  if (s.erro) return topo + `<p class="note">Não consegui ler esta prova: ${esc(s.erro)}</p>`;
-  if (s.carregando) return topo + `<p class="note est-gerando">${esc(s.carregando)}<br>A primeira leitura de cada prova pela IA pode levar até 1 ou 2 minutos; depois fica guardada.</p>`;
+  if (s.erro) return topo + `<p class="note">Não consegui ler esta prova: ${esc(s.erro)}${/demorou|sobrecarregad/i.test(s.erro) ? ". O Gemini deve estar sobrecarregado; tente de novo daqui a alguns minutos" : ""}.</p><div class="actions" style="justify-content:flex-start"><button type="button" class="primary" data-provdenovo="${esc(s.it.id)}">Tentar de novo</button><button type="button" id="provSair">Voltar às provas</button></div>`;
+  if (s.carregando) return topo + htmlEsperaLeitura(s.carregando);
   if (s.i >= nTotal) return topo + htmlFimSimulado();
   const q = questaoAtual();
   // prova subjetiva: dá para ir e voltar entre as questões (o rascunho de cada uma fica guardado)
@@ -450,7 +466,7 @@ function htmlSimulado() {
       const n = s.i + 1;
       // objetiva: se a leitura em segundo plano já parou e a questão não veio, lê esta questão agora
       if (s.it.tipo === "objetiva" && !completando[s.it.id] && !(s.lendoQ || {})[n] && !(s.falhouQ || {})[n]) setTimeout(() => lerQuestoesFaltantes(s.it, n), 0);
-      if (s.it.tipo === "objetiva" && completando[s.it.id] && s.lendoFaixa && !(s.falhouQ || {})[n]) return topo + cab + `<p class="note est-gerando">A IA está lendo as questões ${esc(s.lendoFaixa)} da prova… (até 1 minuto)</p><div class="actions prov-acoes"><button type="button" id="provAnt"${s.i ? "" : " disabled"}>‹ Anterior</button><button type="button" id="provProx">Pular ›</button></div>`;
+      if (s.it.tipo === "objetiva" && completando[s.it.id] && s.lendoFaixa && !(s.falhouQ || {})[n]) return topo + cab + `<p class="note est-gerando">A IA está lendo as questões ${esc(s.lendoFaixa)} da prova…</p><div class="actions prov-acoes"><button type="button" id="provAnt"${s.i ? "" : " disabled"}>‹ Anterior</button><button type="button" id="provProx">Pular ›</button></div>`;
       if ((s.falhouQ || {})[n]) return topo + cab + `<p class="note">A IA não conseguiu ler a questão ${n} desta prova.</p><div class="actions" style="justify-content:flex-start"><button type="button" class="primary" data-provlerq="${n}">Tentar ler de novo</button><button type="button" data-provir="${s.i + 1}">Pular</button></div>`;
       return topo + cab + `<p class="note est-gerando">${(s.lendoQ || {})[n] ? `A IA está lendo a questão ${n} da prova… (até 1 minuto)` : "Esta questão ainda não foi lida: aguarde, a IA vai lê-la em seguida…"}</p><div class="actions prov-acoes"><button type="button" id="provAnt"${s.i ? "" : " disabled"}>‹ Anterior</button><button type="button" id="provProx">Pular ›</button></div>`;
     }
@@ -619,7 +635,7 @@ function htmlPecaAtiva() {
   const s = sim;
   const topo = `<div class="est-prog"><button type="button" class="mini" id="provSair">‹ Voltar às peças</button><span><b>${esc(s.it.nome)}</b></span>${s.novas ? `<span class="chip">caso inédito</span>` : ""}</div>`;
   if (s.erro) return topo + `<p class="note">Não consegui ler esta peça: ${esc(s.erro)}</p>`;
-  if (s.carregando) return topo + `<p class="note est-gerando">${esc(s.carregando)}<br>A primeira leitura de cada peça pela IA pode levar até 1 ou 2 minutos; depois fica guardada.</p>`;
+  if (s.carregando) return topo + htmlEsperaLeitura(s.carregando, true);
   const q = questaoAtual();
   if (!q) {
     const g = s.novas && s.geradas[0];
@@ -875,6 +891,7 @@ document.addEventListener("click", async e => {
   if (t.dataset.qualpecasalvar) { salvarQualPeca(t.dataset.qualpecasalvar); return; }
   if (t.dataset.pecanova) { iniciarSimulado(t.dataset.pecanova, true); return; }
   if (!sim) return;
+  if (t.dataset.provdenovo) { const id = t.dataset.provdenovo, nv = sim && sim.novas; sim = null; iniciarSimulado(id, nv); return; }
   if (t.id === "provSair") { registrarObjetiva(); const aba = sim.it.tipo === "peca" ? "pecas" : "provas"; sim = null; desenharEstudo(aba); return; }
   const q = questaoAtual(), k = sim.it.tipo === "peca" ? 0 : sim.i;
   if (t.id === "provPdfOrig" && sim) { abrirPdfOriginal(sim.it); return; }
