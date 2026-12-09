@@ -96,11 +96,6 @@ function abrirResultadoFase(id, i) {
     </div>
     <p class="note" id="rsPct"></p>
     <label>Classificação<input id="rsClass" value="${esc(f.classificacao || "")}" placeholder="ex.: 180º"></label>
-    <div class="res-anexo">
-      <button type="button" class="fase-res-bt" id="rsAnexar">📎 Juntar resultado (PDF)</button>
-      <input type="file" accept="application/pdf,.pdf" id="rsArq" hidden>
-      <span class="note" id="rsStatus">${f.resultado_arquivo ? "Juntado: " + esc(f.resultado_arquivo.nome) : "O app procura seu nº de inscrição e preenche nota e classificação."}</span>
-    </div>
     <label>Observações<textarea id="rsObs" rows="2" placeholder="ex.: recursos nas questões 43 e 79">${esc(f.obs || "")}</textarea></label>
     <p class="note" id="rsAvisoIA" hidden style="font-size:12px">Em amarelo: preenchido pela correção da IA. Confira e toque em Salvar.</p>
     <div class="actions"><button type="button" class="primary" id="rsSalvar">Salvar</button></div>`;
@@ -113,8 +108,7 @@ function abrirResultadoFase(id, i) {
   resAtual.ia = f.ia || null; resAtual.gab = f.gab || null; resAtual.x = x; resAtual.f = f; resAtual.docs = [];
   $("rsFonte").onchange = desenharBlocoIA; desenharBlocoIA();
   atualizaPct();
-  $("rsAnexar").onclick = () => $("rsArq").click();
-  $("rsArq").onchange = () => lerResultadoDaFase(x, f);
+
   $("rsSalvar").onclick = () => salvarResultadoFase();
   $("dlgVer").open && $("dlgVer").close();
   $("dlgRes").showModal();
@@ -474,14 +468,76 @@ function corpoCorrecao(ia, gab) {
   ia.questoes.forEach(q => { if (!ref(q)) return; const k = q.m || "Outras"; pm[k] = pm[k] || [0, 0]; pm[k][1]++; if (certa(q)) pm[k][0]++; });
   const pend = ia.duvidaMarc.filter(n => !(ia.questoes.find(q => q.n === n) || {}).ok);
   const metade = Math.ceil(ia.questoes.length / 2);
-  const tabela = lista => `<table class="ia-resp"><tr><th>Nº</th><th>Você</th><th>IA</th>${gab ? "<th>Banca</th>" : ""}</tr>${lista.map(q => `<tr data-iagrade="${q.n}" class="${ref(q) ? (certa(q) ? "v" : "x") : ""}"><td>${q.n}</td><td><b>${esc(q.s || "—")}</b></td><td>${esc(q.g || "—")}</td>${gab ? `<td>${esc(gab.resp[q.n] === "X" ? "anul." : gab.resp[q.n] || "—")}</td>` : ""}</tr>`).join("")}</table>`;
+  const an = (gab && gab.analise) || {}, divs = divergenciasIA(ia, gab);
+  const resumoAn = () => { const v = divs.map(q => an[q.n]).filter(Boolean); if (!v.length) return "";
+    const c = k => v.filter(a => a.quem === k).length, pts = divs.reduce((t, q) => t + efeitoRecurso(q, gab, an[q.n]), 0);
+    return `<p class="note" style="color:var(--ink)">Analisadas ${v.length} de ${divs.length}: banca certa em ${c("banca")}, IA certa em ${c("ia")}${c("duvida") ? `, dúvida em ${c("duvida")}` : ""}.${pts > 0 ? ` <b>Se os recursos forem aceitos: +${pts} ponto${pts > 1 ? "s" : ""}.</b>` : ""} Toque nas linhas com ⚖️ para ver a análise.</p>`; };
+  const quadroDiv = gab && divs.length ? `<div class="ia-conf" id="iaDivBox"><h4>Divergências IA × banca <span class="note">(${divs.length})</span></h4>
+      <p class="note">O Gemini reavalia as questões em que o gabarito dele difere do da banca, diz quem está certo e, quando a banca parece errada, monta o fundamento do recurso. Junte as fotos do caderno de questões (são usadas só nesta análise e descartadas em seguida).</p>
+      ${resumoAn()}<div class="ia-linha"><button type="button" class="mini-bt" id="iaDivBt">⚖️ ${Object.keys(an).length ? "Analisar de novo" : "Analisar divergências"} (juntar fotos)</button><input type="file" id="iaDivArq" accept="image/*,application/pdf,.pdf" multiple hidden></div>
+      <p class="note" id="iaDivSt"></p></div>` : "";
+  const tabela = lista => `<table class="ia-resp"><tr><th>Nº</th><th>Você</th><th>IA</th>${gab ? "<th>Banca</th>" : ""}</tr>${lista.map(q => `<tr data-iagrade="${q.n}" class="${ref(q) ? (certa(q) ? "v" : "x") : ""}"><td>${q.n}${an[q.n] && an[q.n].quem !== "banca" ? "⚖️" : ""}</td><td><b>${esc(q.s || "—")}</b></td><td>${esc(q.g || "—")}</td>${gab ? `<td>${esc(gab.resp[q.n] === "X" ? "anul." : gab.resp[q.n] || "—")}</td>` : ""}</tr>`).join("")}</table>`;
   return `${(ia.faltando || []).length ? `<div class="note crit"><div><b>Questões não corrigidas:</b> ${ia.faltando.length > 12 ? ia.faltando.length + " questões" : ia.faltando.join(", ")}. A IA não conseguiu ler essas questões nas fotos; a nota acima não conta com elas.</div></div>` : ""}
     ${pend.length ? `<div class="ia-conf"><h4>Confirme suas respostas <span class="note">(${pend.length} pendente${pend.length > 1 ? "s" : ""})</span></h4><p class="note">A leitura das fotos ficou em dúvida nestas questões. Escolha a letra que você marcou.</p>
       ${pend.map(n => `<div class="ia-conf-l"><div><b>Questão ${n}</b></div><div class="ia-letras">${"ABCDE".split("").map(L => `<button type="button" data-iaconf="${n}" data-l="${L}">${L}</button>`).join("")}</div></div>`).join("")}</div>` : ""}
     <div><h4>Por matéria</h4><table class="ia-tab">${Object.entries(pm).map(([m, [a, n]]) => `<tr><td>${esc(m)}</td><td>${a} / ${n}</td></tr>`).join("")}</table></div>
+    ${quadroDiv}
     <div><h4>Tabela de respostas</h4><p class="note">Você (lida nas fotos), IA (gabarito do Gemini)${gab ? " e Banca" : ""}. Verde: acerto; vermelho: erro ${gab ? "pelo gabarito da banca" : "pelo gabarito da IA, até você juntar o da banca"}. Toque numa linha para corrigir a sua letra.${gab && gab.anuladas.length ? ` Anuladas contam como acerto.` : ""}${gab && gab.recurso.length ? ` <b>Recurso sugerido:</b> ${gab.recurso.join(", ")}.` : ""}</p>
       <div class="ia-resp-2">${tabela(ia.questoes.slice(0, metade))}${tabela(ia.questoes.slice(metade))}</div>
       <div id="iaGradeEd" class="ia-resp-ed" hidden></div></div>`;
+}
+// ---------- divergências IA × banca: o Gemini reavalia e, se a banca errou, fundamenta o recurso ----------
+function divergenciasIA(ia, gab) { return gab ? ia.questoes.filter(q => q.g && gab.resp[q.n] && gab.resp[q.n] !== "X" && q.g !== gab.resp[q.n]) : []; }
+// quanto a sua nota muda se o recurso for aceito (alterar a letra ou anular)
+function efeitoRecurso(q, gab, a) {
+  if (!a || a.quem === "banca") return 0;
+  const b = gab.resp[q.n], acertava = q.s === b;
+  if (a.pedido === "anular") return acertava ? 0 : 1;
+  const nova = /^[A-E]$/.test(a.certa || "") ? a.certa : "";
+  if (!nova || nova === b) return 0;
+  return (q.s === nova ? 1 : 0) - (acertava ? 1 : 0);
+}
+function htmlAnalise(q, gab, a) {
+  const b = gab.resp[q.n], quem = a.quem === "ia" ? `a IA (${esc(q.g)})` : a.quem === "banca" ? `a banca (${esc(b)})` : "há dúvida razoável";
+  const ef = efeitoRecurso(q, gab, a), efTxt = a.quem === "banca" ? "" : ef > 0 ? ` Para você: +${ef} ponto se o recurso for aceito.` : ef < 0 ? ` Atenção: você marcou a letra da banca; se o gabarito mudar, você perde ${-ef} ponto.` : " Para você: a nota não muda.";
+  return `<div class="ia-analise"><b>⚖️ Questão ${q.n} · IA ${esc(q.g)} × Banca ${esc(b)}</b><br>
+    <b>Quem está certo:</b> ${quem}${a.seguranca ? `, segurança ${esc(a.seguranca === "media" ? "média" : a.seguranca)}` : ""}.<br>
+    <b>Por quê:</b> ${esc(a.porque || "")}
+    ${a.quem !== "banca" && a.recurso ? `<br><b>Fundamento para recurso${a.pedido === "anular" ? " (anulação)" : a.certa ? ` (alterar para ${esc(a.certa)})` : ""}:</b> ${esc(a.recurso)}` : ""}<span class="note">${efTxt}</span></div>`;
+}
+async function analisarDivergencias(x, f, ia, gab, podeUsar) {
+  const inp = $("iaDivArq"), docs = [...inp.files]; inp.value = ""; if (!docs.length) return;
+  const st = () => $("iaDivSt"), divs = divergenciasIA(ia, gab); if (!divs.length) return;
+  const bt = $("iaDivBt"); if (bt) bt.disabled = true;
+  const aviso = t => { if (st()) st().textContent = t; };
+  try {
+    aviso("Preparando as fotos…");
+    const pdfs = docs.filter(d => /pdf/i.test(d.type) || /\.pdf$/i.test(d.name)), fotos = docs.filter(d => !pdfs.includes(d));
+    const pf = await Promise.all(fotos.map(fotoLeve)), pp = await Promise.all(pdfs.map(fotoParaParte));
+    const lotes = [];
+    for (let k = 0; k < pf.length; k += 2) lotes.push({ partes: pf.slice(Math.max(0, k - 1), k + 2), qs: divs });
+    if (pp.length) for (let k = 0; k < divs.length; k += 4) lotes.push({ partes: pp, qs: divs.slice(k, k + 4) });
+    gab.analise = gab.analise || {};
+    const novo = {};
+    for (let i = 0; i < lotes.length; i++) {
+      const faltam = lotes[i].qs.filter(q => !novo[q.n]); if (!faltam.length) continue;
+      aviso(`Analisando… parte ${i + 1} de ${lotes.length} · ${Object.keys(novo).length} de ${divs.length} questões analisadas`);
+      const lista = faltam.map(q => `${q.n} (IA ${q.g}, banca ${gab.resp[q.n]}, candidato ${q.s || "em branco"}${q.m ? ", " + q.m : ""})`).join("; ");
+      const p = `Você é professor experiente de cursinho para concursos (${x.cargo || "cargo"} – ${x.nome}${x.banca ? ", banca " + x.banca : ""}). As imagens são páginas do caderno de questões da prova objetiva.
+Nas questões da lista abaixo, o gabarito que você (IA) montou diverge do gabarito ${gab.tipo} da banca. Para cada questão da lista que aparecer nas imagens, leia o enunciado e TODAS as alternativas e reavalie com rigor e honestidade. Não defenda a resposta da IA por teimosia: a banca costuma estar certa. Só diga que a banca errou se houver fundamento sólido (texto de lei, súmula, tese de repercussão geral ou repetitivo, jurisprudência pacífica, doutrina majoritária, erro material, duas alternativas corretas ou nenhuma correta). Se for tema controvertido, use "duvida".
+Lista: ${lista}.
+Responda SOMENTE JSON: {"analises":[{"n":número,"certa":"letra que você considera correta","quem":"banca" | "ia" | "duvida","seguranca":"alta" | "media" | "baixa","porque":"2 a 4 frases explicando, citando o fundamento (artigo, súmula, julgado)","pedido":"alterar" | "anular" | "","recurso":"se quem for ia ou duvida: fundamentos objetivos do recurso em 3 a 5 frases, no tom de recurso administrativo; senão vazio"}]}
+Não inclua questões que não aparecem nas imagens.`;
+      let r; try { r = await gemini(p, { partes: lotes[i].partes, ms: 150000, temperatura: 0.2 }); }
+      catch (e) { aviso(`A conexão falhou na parte ${i + 1}; tentando de novo…`); await new Promise(ok => setTimeout(ok, 4000)); r = await gemini(p, { partes: lotes[i].partes, ms: 150000, temperatura: 0.2 }); }
+      for (const a of (r && r.analises) || []) { const n = +a.n; if (divs.some(q => q.n === n) && !novo[n]) novo[n] = { certa: String(a.certa || "").toUpperCase().slice(0, 1), quem: ["ia", "banca", "duvida"].includes(a.quem) ? a.quem : "duvida", seguranca: a.seguranca || "", porque: String(a.porque || ""), pedido: a.pedido === "anular" ? "anular" : a.pedido === "alterar" ? "alterar" : "", recurso: String(a.recurso || "") }; }
+      Object.assign(gab.analise, novo); if (!podeUsar) persistirCorrecao(x, f, ia, gab);
+    }
+    const sem = divs.filter(q => !novo[q.n]).map(q => q.n);
+    verCorrecaoIA(x, f, ia, podeUsar, gab);
+    aviso(sem.length ? `Pronto. Não achei nas fotos ${sem.length > 12 ? sem.length + " das questões" : "as questões " + sem.join(", ")}; junte as páginas delas e toque em “Analisar de novo”.` : "Pronto: todas as divergências analisadas.");
+  } catch (e) { aviso("Não consegui terminar a análise: " + e.message + ". O que já foi analisado ficou salvo; tente de novo."); verCorrecaoIA(x, f, ia, podeUsar, gab); }
+  finally { if ($("iaDivBt")) $("iaDivBt").disabled = false; }
 }
 // acertos pela banca, refeitos depois que você corrige uma marcação
 function recalcularGab(gab, ia) {
@@ -528,6 +584,7 @@ function verCorrecaoIA(x, f, ia, podeUsar, gab) {
     const n = +bt.dataset.iagrade, q = ia.questoes.find(z => z.n === n) || {}, ed = $("iaGradeEd");
     $("iaConteudo").querySelectorAll("[data-iagrade].sel").forEach(b => b.classList.remove("sel")); bt.classList.add("sel");
     ed.hidden = false; ed.innerHTML = `<div class="ia-conf-l"><div><b>Questão ${n}</b><br><span class="note">você marcou</span></div><div class="ia-letras">${"ABCDE".split("").map(L => `<button type="button" data-iafix="${n}" data-l="${L}" class="${q.s === L ? "sel" : ""}">${L}</button>`).join("")}<button type="button" class="ia-resp-x" data-iaedfecha aria-label="Fechar">×</button></div></div>`;
+    const aq = gab && gab.analise && gab.analise[n]; if (aq) ed.insertAdjacentHTML("beforeend", htmlAnalise(q, gab, aq));
     ed.querySelector("[data-iaedfecha]").onclick = () => { ed.hidden = true; bt.classList.remove("sel"); };
     ligarFix();
   });
@@ -545,6 +602,7 @@ function verCorrecaoIA(x, f, ia, podeUsar, gab) {
     if (aberta) { const g = $("iaConteudo").querySelector(`[data-iagrade="${aberta}"]`); if (g) g.click(); }
   });
   ligarFix();
+  if ($("iaDivBt")) { $("iaDivBt").onclick = () => $("iaDivArq").click(); $("iaDivArq").onchange = () => analisarDivergencias(x, f, ia, gab, podeUsar); }
   if (!podeUsar) $("iaSalvar").onclick = () => {
     persistirCorrecao(x, f, ia, gab); $("dlgIA").close();
     if ($("dlgVer").open && !$("dlgRes").open) abrirVer(x.id);
@@ -664,6 +722,7 @@ function imprimirCorrecao(x, f, ia, gab) {
     <h2 style="margin:0">Correção da prova objetiva · ${esc(f.nome || "")}</h2><p style="margin:2px 0 10px">${esc(x.nome)}${x.cargo ? " · " + esc(x.cargo) : ""}${f.data ? " · prova em " + esc(fmtCurta(f.data)) : ""}</p>
     <p><b>${ac} de ${tot} (${fmtNum(Math.round(ac / tot * 1000) / 10)}%)</b> ${gab ? `pelo gabarito ${gab.tipo} da banca` : "pela correção do Gemini (estimativa)"}${minimoPct(f) !== null ? ` · nota mínima ${fmtNum(minimoPct(f))}%` : ""}</p>
     ${gab && gab.recurso.length ? `<p>Recurso sugerido: questões ${gab.recurso.join(", ")}.</p>` : ""}${gab && gab.anuladas.length ? `<p>Anuladas: ${gab.anuladas.join(", ")}.</p>` : ""}
+    ${gab && gab.analise && Object.keys(gab.analise).length ? `<h3 style="margin:10px 0 4px">Divergências IA × banca</h3>${divergenciasIA(ia, gab).filter(q => gab.analise[q.n]).map(q => { const a = gab.analise[q.n]; return `<p style="margin:0 0 6px"><b>Questão ${q.n} · IA ${esc(q.g)} × Banca ${esc(gab.resp[q.n])} · ${a.quem === "ia" ? "IA certa" : a.quem === "banca" ? "banca certa" : "dúvida"}${a.seguranca ? " (" + esc(a.seguranca) + ")" : ""}.</b> ${esc(a.porque)}${a.quem !== "banca" && a.recurso ? `<br><i>Recurso${a.pedido === "anular" ? " (anulação)" : a.certa ? " (alterar para " + esc(a.certa) + ")" : ""}:</i> ${esc(a.recurso)}` : ""}</p>`; }).join("")}` : ""}
     <table style="border-collapse:collapse;width:100%" border="1" cellpadding="3"><tr><th>Nº</th><th>Matéria</th><th>Sua</th><th>Gemini</th>${gab ? "<th>Banca</th>" : ""}<th></th><th>Fundamento</th></tr>${linhas}</table>
     <p style="font-size:8pt">* confiança baixa. Documento de estudo gerado pelo app Meus Concursos; a correção da IA é uma estimativa.</p></div>`;
   setTimeout(() => window.print(), 80);
