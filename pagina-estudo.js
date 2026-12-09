@@ -71,7 +71,9 @@ function abrirAreaEstudo(area) {
 
 document.addEventListener("click", e => {
   const c = e.target.closest("[data-pearea]"); if (c) { abrirAreaEstudo(c.dataset.pearea); return; }
-  if (e.target.closest("#peVoltar")) { if (history.length > 1 && naPaginaEstudo()) history.back(); else location.hash = ""; }
+  // volta à lista de concursos sem sair do app (history.back() levava para a página anterior do navegador
+  // quando o app foi aberto direto em #estudar)
+  if (e.target.closest("#peVoltar")) { const d = $("dlgEstudo"); if (d && d.open) d.close(); history.replaceState(null, "", location.pathname + location.search); window.dispatchEvent(new HashChangeEvent("hashchange")); }
 });
 window.addEventListener("hashchange", mostrarPagina);
 // ao fechar o modal, os números dos cartões se atualizam
