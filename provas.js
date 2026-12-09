@@ -430,7 +430,7 @@ function htmlSimulado() {
       else if (r.explicacao) h += `<div class="est-det"><p class="est-sub">Explicação da IA</p><p class="pre">${esc(r.explicacao)}</p></div>`;
       else h += `<div class="actions" style="justify-content:flex-start"><button type="button" id="provExplicar">${r.explicando ? "Explicando…" : "Explicar o gabarito com a IA"}</button></div>`;
       h += `<div class="actions"><button type="button" class="primary" id="provProx">${s.i + 1 < nTotal ? "Próxima" : "Ver resultado"}</button></div>`;
-    }
+    } else h += `<div class="actions"><button type="button" id="provProx">${s.i + 1 < nTotal ? "Próxima ›" : "Ver resultado"}</button></div>`;   // pular sem responder
   } else h += htmlRespostaEscrita(q, r, "prov");
   return h;
 }
@@ -470,7 +470,7 @@ function htmlFimSimulado() {
   const ac = vals.filter(r => r.ok).length;
   const porD = {}; Object.entries(sim.resp).forEach(([k, r]) => { if (!r.conta) return; const q = sim.novas ? (sim.geradas[k] || {}).q : sim.qs[k]; const d = (q && q.disciplina) || "Outras"; (porD[d] = porD[d] || [0, 0])[1]++; if (r.ok) porD[d][0]++; });
   if (!sim.novas && sim.it.tipo === "objetiva") { const res = lerProv("resultados", {}); res[sim.it.id] = { acertos: ac, total: vals.length, d: hojeISO() }; gravarProv("resultados", res); }
-  return `<div class="est-fim"><div class="vb-n">${vals.length ? Math.round(ac / vals.length * 100) : 0}%</div><p>${ac} acerto(s) em ${vals.length} questão(ões) válidas.</p></div>
+  return `<div class="est-fim"><div class="vb-n">${vals.length ? Math.round(ac / vals.length * 100) : 0}%</div><p>${ac} acerto(s) em ${vals.length} questão(ões) respondidas.${sim.it.tipo === "objetiva" && (sim.total || sim.qs.length) > Object.keys(sim.resp).length ? ` ${(sim.total || sim.qs.length) - Object.keys(sim.resp).length} pulada(s), sem contar no resultado.` : ""}</p></div>
     ${Object.keys(porD).length ? `<div class="est-sec"><h4>Por disciplina</h4>${Object.entries(porD).sort((a, b) => a[1][0] / a[1][1] - b[1][0] / b[1][1]).map(([d, [a, t]]) => `<div class="est-barra"><span class="est-b-nome">${esc(d)}</span><span class="est-b-tr"><span style="width:${Math.round(a / t * 100)}%"></span></span><span class="est-b-v">${a}/${t}</span></div>`).join("")}</div>` : ""}
     <div class="actions" style="justify-content:center"><button type="button" class="primary" id="provSair">Voltar às provas</button></div>`;
 }
