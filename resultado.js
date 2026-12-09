@@ -190,11 +190,13 @@ function desenharBlocoIA() {
   if (rem && rem.estado !== "pronto" && !resAtual.refazer) {
     const quando = rem.min < 1 ? "agora há pouco" : `há ${rem.min} min`;
     box.innerHTML = `<div class="ia-ok"><div><b>${rem.onde === "celular" ? "📱" : "💻"} Correção ${rem.estado === "erro" ? "parada" : "em andamento"} no ${esc(rem.onde)}</b> <span class="note">· ${rem.feitos} de ${rem.n || "?"} partes · atualizado ${quando}</span></div>
-      <p class="note" style="margin:0;font-size:12px">${rem.estado === "erro" ? `Abra esta fase no ${esc(rem.onde)} e toque em “Continuar de onde parou”: as fotos e as partes já corrigidas estão lá.` : `As fotos e a correção ficam no ${esc(rem.onde)}. Quando terminar e você salvar lá, o resultado aparece aqui sozinho.`}</p></div>`;
+      ${rem.srv ? `<p class="note" style="margin:0;font-size:12px">A correção roda no servidor: dá para acompanhar e usar o resultado também aqui.</p><div class="ia-linha"><button type="button" class="mini-bt" id="rsIAadotar">▶ Acompanhar neste aparelho</button></div>` : `<p class="note" style="margin:0;font-size:12px">${rem.estado === "erro" ? `Abra esta fase no ${esc(rem.onde)} e toque em “Continuar de onde parou”: as fotos e as partes já corrigidas estão lá.` : `As fotos e a correção ficam no ${esc(rem.onde)}. Quando terminar e você salvar lá, o resultado aparece aqui sozinho.`}</p>`}</div>`;
+    if ($("rsIAadotar")) $("rsIAadotar").onclick = () => adotarCorrecaoServidor(x, f, rem);
     return;
   }
   if (rem && rem.estado === "pronto" && !resAtual.refazer) {
-    box.innerHTML = `<div class="ia-ok"><div><b>${rem.onde === "celular" ? "📱" : "💻"} Correção pronta no ${esc(rem.onde)}</b></div><p class="note" style="margin:0;font-size:12px">Abra esta fase no ${esc(rem.onde)} para conferir e salvar o resultado; depois ele aparece aqui.</p></div>`;
+    box.innerHTML = `<div class="ia-ok"><div><b>${rem.onde === "celular" ? "📱" : "💻"} Correção pronta no ${esc(rem.onde)}</b></div><p class="note" style="margin:0;font-size:12px">${rem.srv ? "A correção foi feita no servidor: dá para abrir o resultado aqui." : `Abra esta fase no ${esc(rem.onde)} para conferir e salvar o resultado; depois ele aparece aqui.`}</p>${rem.srv ? `<div class="ia-linha"><button type="button" class="mini-bt" id="rsIAadotar">📄 Abrir o resultado aqui</button></div>` : ""}</div>`;
+    if ($("rsIAadotar")) $("rsIAadotar").onclick = () => adotarCorrecaoServidor(x, f, rem);
     return;
   }
   const ia = resAtual.ia;
@@ -234,8 +236,9 @@ function publicarAndamento(jb) {
   const a = faseDoJob(jb.id, jb.uid); if (!a) return;
   const estado = jb.estado === "pronto" || jb.estado === "erro" ? jb.estado : "rodando";
   const n = (jb.lotes || 0), feitos = (jb.feitos || []).length, ant = a.f.iaAnd;
-  if (ant && ant.aparelho === ID_APARELHO && ant.estado === estado && ant.feitos === feitos && ant.n === n) return;
-  a.f.iaAnd = { aparelho: ID_APARELHO, onde: NOME_APARELHO, estado, feitos, n, quando: new Date().toISOString() };
+  const srv = jb.servidor ? { id: jb.servidor.id, nMain: jb.servidor.nMain, nMarc: jb.servidor.nMarc, total: jb.total } : null;
+  if (ant && ant.aparelho === ID_APARELHO && ant.estado === estado && ant.feitos === feitos && ant.n === n && !!ant.srv === !!srv) return;
+  a.f.iaAnd = { aparelho: ID_APARELHO, onde: NOME_APARELHO, estado, feitos, n, quando: new Date().toISOString(), ...(srv ? { srv } : {}) };
   a.x.atualizado = new Date().toISOString(); salvar();
 }
 function limparAndamento(id, uid) {
@@ -246,7 +249,7 @@ function limparAndamento(id, uid) {
 function andamentoRemoto(f) {
   const r = f && f.iaAnd; if (!r || r.aparelho === ID_APARELHO) return null;
   const velho = Date.now() - new Date(r.quando).getTime() > 10 * 60000;
-  return Object.assign({}, r, { estado: r.estado === "rodando" && velho ? "erro" : r.estado, min: Math.max(0, Math.round((Date.now() - new Date(r.quando).getTime()) / 60000)) });
+  return Object.assign({}, r, { estado: r.estado === "rodando" && velho && !r.srv ? "erro" : r.estado, min: Math.max(0, Math.round((Date.now() - new Date(r.quando).getTime()) / 60000)) });
 }
 function primeiroRemoto() {
   for (const x of (typeof itens !== "undefined" ? itens : [])) for (const [i, f] of (x.fases || []).entries()) { const r = andamentoRemoto(f); if (r) return { x, i, f, r }; }
@@ -321,14 +324,15 @@ async function corrigirComIA(continuar, minimizado) {
   let jb = continuar === true ? lerJob(id, uid) : null, docs = resAtual.docs;
   if (jb) {
     docs = [];
-    for (let k = 0; k < jb.nDocs; k++) { const b = await arq("ler", `${id}:iadoc:${uid}:${k}`).catch(() => null); if (!b) { toast("As fotos guardadas não foram encontradas neste aparelho. Junte as fotos de novo e toque em Corrigir."); apagarJob(id, uid); desenharBlocoIA(); return; } docs.push(new File([b], (jb.nomes || [])[k] || `foto${k}.jpg`, { type: b.type })); }
+    for (let k = 0; k < (jb.servidor ? 0 : jb.nDocs); k++) { const b = await arq("ler", `${id}:iadoc:${uid}:${k}`).catch(() => null); if (!b) { toast("As fotos guardadas não foram encontradas neste aparelho. Junte as fotos de novo e toque em Corrigir."); apagarJob(id, uid); desenharBlocoIA(); return; } docs.push(new File([b], (jb.nomes || [])[k] || `foto${k}.jpg`, { type: b.type })); }
   } else {
     apagarJob(id, uid);
-    jb = { id, uid, i, nome: x.nome, fase: f.nome || `Fase ${i + 1}`, total: +(f.objetivas && f.objetivas.total) || 0, nDocs: docs.length, nomes: docs.map(d => d.name), feitos: [], questoes: {}, marc: {}, lotes: 0, repo: resAtual.repo !== false && !f.repoProva };
+    jb = { id, uid, i, nome: x.nome, fase: f.nome || `Fase ${i + 1}`, total: +(f.objetivas && f.objetivas.total) || 0, nDocs: docs.length, nomes: docs.map(d => d.name), feitos: [], questoes: {}, marc: {}, lotes: 0, repo: resAtual.repo !== false && !f.repoProva, repoOk: !!f.repoProva };
     for (let k = 0; k < docs.length; k++) await arq("gravar", `${id}:iadoc:${uid}:${k}`, docs[k]).catch(() => {});
     gravarJob(jb);
   }
-  iaJob = Object.assign(jb, { estado: "rodando", msg: "Preparando as fotos…", t0: Date.now(), sessao: 0, min: !!minimizado });
+  const retomarSrv = jb.servidor && jb.estado === "erro";
+  iaJob = Object.assign(jb, { estado: "rodando", msg: jb.servidor ? "consultando o servidor…" : "Preparando as fotos…", t0: Date.now(), sessao: 0, min: !!minimizado, ultimoErroSrv: retomarSrv ? "sim" : "" });
   desenharBlocoIA(); desenharSeloIA();
   const espera = ms => new Promise(r => setTimeout(r, ms));
   let ultimoErro = "";
@@ -343,9 +347,14 @@ async function corrigirComIA(continuar, minimizado) {
   try {
     if (iaJob.repo && !iaJob.repoOk) {
       iaJob.msg = "guardando o caderno no repositório de provas…"; atualizarProgressoIA();
-      try { await guardarCadernoNoRepo(x, f, docs); iaJob.repoOk = true; iaJob.repoErro = ""; }
-      catch (e) { iaJob.repoErro = e.message; toast("Não consegui guardar o caderno no repositório: " + e.message + ". A correção continua."); }
+      try { iaJob.provaId = await guardarCadernoNoRepo(x, f, docs); iaJob.repoOk = true; iaJob.repoErro = ""; }
+      catch (e) { iaJob.repoErro = e.message; toast("Não consegui guardar o caderno no repositório: " + e.message + ". A correção continua neste aparelho."); }
       iaJob.msg = ""; gravarJob(iaJob);
+    }
+    // caderno no repositório: a correção roda no servidor (segue com o app fechado e aparece em qualquer aparelho)
+    if (iaJob.servidor || (iaJob.repoOk && !iaJob.local)) {
+      if (await corrigirNoServidor(x, f)) return;
+      iaJob.local = true; gravarJob(iaJob);   // servidor sem a correção em segundo plano: segue aqui, como antes
     }
     const lotes = await montarLotes(docs, iaJob.total); iaJob.lotes = lotes.length; gravarJob(iaJob);
     const falhos = [];
@@ -382,6 +391,47 @@ async function corrigirComIA(continuar, minimizado) {
   }
 }
 const naJanelaDoJob = () => iaJob && resAtual && resAtual.x && resAtual.x.id === iaJob.id && resAtual.f && resAtual.f.uid === iaJob.uid && $("dlgRes").open;
+// ---------- correção no servidor ----------
+// O app monta os pedidos (10 questões cada + conferência das marcações) e o servidor roda um a um com o caderno do repositório.
+// true = a correção foi (ou está sendo) feita pelo servidor; false = o Apps Script ainda não tem isso (corrige neste aparelho).
+async function corrigirNoServidor(x, f) {
+  const espera = ms => new Promise(r => setTimeout(r, ms));
+  if (!iaJob.servidor) {
+    const prova = iaJob.provaId || await idCadernoRepo(x, f); if (!prova) return false;
+    const faixas = Math.ceil((iaJob.total || 100) / 10), prompts = [];
+    for (let k = 0; k < faixas; k++) prompts.push(instrIA(x).replace("{FAIXA}", ` (APENAS as questões ${k * 10 + 1} a ${(k + 1) * 10})`));
+    for (let k = 0; k < faixas; k += 2) prompts.push(instrLeitura() + `\nLeia APENAS as questões ${k * 10 + 1} a ${Math.min(faixas, k + 2) * 10}.`);
+    iaJob.msg = "enviando a correção ao servidor…"; atualizarProgressoIA();
+    const r = await postLongo({ acao: "iaLoteIniciar", prova, prompts, temperatura: 0 }, 90000);
+    if (!r.ok) { if (/desconhecida/i.test(r.erro || "")) return false; throw new Error(r.erro || "o servidor não aceitou a correção"); }
+    iaJob.servidor = { id: r.id, nMain: faixas, nMarc: prompts.length - faixas }; iaJob.lotes = prompts.length; iaJob.feitos = []; iaJob.msg = "";
+    gravarJob(iaJob);
+  } else if (iaJob.estado === "rodando" && iaJob.ultimoErroSrv) {
+    await postLongo({ acao: "iaLoteRetomar", id: iaJob.servidor.id }, 60000).catch(() => {});
+  }
+  const sv = iaJob.servidor; let falhasRede = 0;
+  for (;;) {
+    let st;
+    try { st = await postLongo({ acao: "iaLoteStatus", id: sv.id }, 60000); falhasRede = 0; }
+    catch (e) { if (++falhasRede >= 6) throw new Error("sem conexão com o servidor do app (a correção continua lá: toque em Continuar depois)"); await espera(10000); continue; }
+    if (!st.ok) { if (st.naoExiste) { delete iaJob.servidor; iaJob.local = true; gravarJob(iaJob); return false; } throw new Error(st.erro || "falha ao consultar o servidor"); }
+    (st.res || []).forEach((res, k) => {
+      if (!res || iaJob.feitos.includes(k)) return;
+      if (k < sv.nMain) juntarIA(iaJob, res); else juntarMarc(iaJob, res, "marc2");
+      iaJob.feitos.push(k); iaJob.sessao++;
+    });
+    iaJob.msg = st.estado === "rodando" ? (iaJob.feitos.length >= sv.nMain ? "conferindo suas marcações (no servidor)" : "no servidor · pode fechar o app") : "";
+    gravarJob(iaJob); atualizarProgressoIA();
+    if (st.estado === "pronto") break;
+    if (st.estado === "erro") { iaJob.ultimoErroSrv = st.erro || "falha"; throw new Error(`${st.falhos.length} parte(s) não responderam no servidor (${st.erro || "falha na IA"})`); }
+    await espera(10000);
+  }
+  if (!Object.keys(iaJob.questoes).length) throw new Error("não encontrei questões no caderno");
+  iaJob.ia = resultadoDoJob(iaJob);
+  iaJob.faltaramPartes = 0; iaJob.estado = "pronto"; gravarJob(iaJob);
+  concluirIA();
+  return true;
+}
 function textoProgressoIA() {
   const jb = iaJob, n = jb.lotes || 0, feitos = jb.feitos.length, pct = n ? Math.floor(feitos / n * 100) : 0;
   const ms = jb.sessao ? (Date.now() - jb.t0) / jb.sessao * (n - feitos) : 0, m = Math.round(ms / 60000);
@@ -445,6 +495,20 @@ function continuarPeloSelo() {
 }
 const siglaCurta = nome => typeof siglaDoOrgao === "function" ? siglaDoOrgao(nome) : nome;
 // ao entrar no app: correção que ficou pela metade aparece no selo (laranja), para continuar
+// outro aparelho começou a correção no servidor: este passa a acompanhar (e pode usar o resultado)
+function adotarCorrecaoServidor(x, f, rem) {
+  const s = rem.srv, i = x.fases.indexOf(f);
+  const jb = { id: x.id, uid: f.uid, i, nome: x.nome, fase: f.nome || `Fase ${i + 1}`, total: s.total || +(f.objetivas && f.objetivas.total) || 0, nDocs: 0, nomes: [], feitos: [], questoes: {}, marc: {}, lotes: s.nMain + s.nMarc, repoOk: true, servidor: { id: s.id, nMain: s.nMain, nMarc: s.nMarc }, estado: "rodando" };
+  gravarJob(jb); resAtual.refazer = false;
+  corrigirComIA(true, false);
+}
+// correção que está no servidor: volta a ser acompanhada (minimizada, no selo) sem abrir a janela
+function acompanharServidor(jb) {
+  const x = itens.find(z => z.id === jb.id), f = x && (x.fases || []).find(z => z.uid === jb.uid); if (!x || !f) return;
+  if (!resAtual || resAtual.id !== x.id || resAtual.f !== f) resAtual = { id: x.id, i: x.fases.indexOf(f), arquivo: null, x, f, docs: [], ia: f.ia || null, gab: f.gab || null };
+  gravarJob(Object.assign(jb, { estado: jb.estado === "erro" ? "erro" : "rodando" }));
+  corrigirComIA(true, true);
+}
 function avisarCorrecoesInterrompidas() {
   try {
     if (iaJob) return;
@@ -453,6 +517,7 @@ function avisarCorrecoesInterrompidas() {
       const ch = localStorage.key(k); if (!ch || !ch.startsWith(pre)) continue;
       const jb = JSON.parse(localStorage.getItem(ch) || "null");
       if (!jb || !itens.some(z => z.id === jb.id)) continue;
+      if (jb.servidor && jb.estado === "rodando") { resAtual = resAtual && resAtual.id === jb.id ? resAtual : null; acompanharServidor(jb); return; }
       if (jb.estado === "pronto" || (jb.lotes && jb.feitos.length < jb.lotes)) { iaJob = Object.assign(jb, { estado: jb.estado === "pronto" ? "pronto" : "erro", min: true, t0: Date.now(), sessao: 0 }); desenharSeloIA(); return; }
     }
   } catch (e) {}
@@ -534,11 +599,12 @@ function pdfDeJpegs(imgs) {
 }
 async function arquivoComoPdf(docs, nome) {
   const pdf = docs.find(d => /pdf/i.test(d.type) || /\.pdf$/i.test(d.name)); if (pdf) return pdf;
-  for (const [max, q] of [[1600, 0.8], [1300, 0.7], [1100, 0.6]]) {
+  // até ~10 MB: o servidor manda o caderno inteiro ao Gemini a cada parte da correção (limite do Gemini: ~20 MB por pedido)
+  for (const [max, q] of [[1300, 0.7], [1150, 0.65], [1000, 0.6], [850, 0.55]]) {
     const imgs = []; for (const d of docs) imgs.push(await jpegReduzido(d, max, q));
-    const b = pdfDeJpegs(imgs); if (b.size < 15 * 1048576) return new File([b], nome + ".pdf", { type: "application/pdf" });
+    const b = pdfDeJpegs(imgs); if (b.size < 10 * 1048576) return new File([b], nome + ".pdf", { type: "application/pdf" });
   }
-  throw new Error("as fotos passam de 15 MB mesmo reduzidas");
+  throw new Error("as fotos passam de 10 MB mesmo reduzidas");
 }
 function blobBase64(b) { return new Promise((ok, falha) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = falha; r.readAsDataURL(b); }); }
 async function enviarAoRepo(x, nomeProva, papel, arquivo) {
@@ -551,8 +617,18 @@ async function enviarAoRepo(x, nomeProva, papel, arquivo) {
 function faseDoItem(x, f) { const it = itens.find(z => z.id === x.id); return { it, fz: it && (it.fases || []).find(z => z.uid === f.uid) }; }
 async function guardarCadernoNoRepo(x, f, docs) {
   const nome = nomeRepoProva(x, f), arquivo = await arquivoComoPdf(docs, nome.replace(/[\/]/g, "-"));
-  await enviarAoRepo(x, nome, "prova", arquivo);
-  const { it, fz } = faseDoItem(x, f); if (fz) { fz.repoProva = { nome, quando: new Date().toISOString() }; f.repoProva = fz.repoProva; it.atualizado = new Date().toISOString(); salvar(); }
+  const r = await enviarAoRepo(x, nome, "prova", arquivo);
+  const { it, fz } = faseDoItem(x, f); if (fz) { fz.repoProva = { nome, id: r.id || "", quando: new Date().toISOString() }; f.repoProva = fz.repoProva; it.atualizado = new Date().toISOString(); salvar(); }
+  return r.id || "";
+}
+// id do caderno no repositório (guardado na fase; se faltar, procura pelo nome)
+async function idCadernoRepo(x, f) {
+  const rp = (faseDoItem(x, f).fz || f).repoProva; if (!rp) return "";
+  if (rp.id) return rp.id;
+  await carregarRepo(true);
+  const it = ((repo && repo.itens) || []).find(i => i.nome.toLowerCase() === rp.nome.toLowerCase());
+  if (it) { rp.id = it.id; salvar(); }
+  return it ? it.id : "";
 }
 // gabarito da banca juntado na fase: vai sozinho para o repositório, como gabarito da prova guardada
 async function enviarGabaritoAoRepo(x, f, arquivo, tipo, st) {
