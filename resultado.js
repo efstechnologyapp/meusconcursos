@@ -672,7 +672,7 @@ async function lerGabaritoBanca() {
       if (q.s === b) acertos++;
       else if (q.s && q.s === q.g && q.c === "alta") recurso.push(q.n);   // você marcou o que o Gemini, com confiança alta, considera certo
     }
-    resAtual.gab = { tipo: r.tipo === "definitivo" ? "definitivo" : "preliminar", resp, acertos, recurso, anuladas, quando: new Date().toISOString(), cargo: r.cargo || "", caderno: r.caderno || "" };
+    resAtual.gab = { tipo: r.tipo === "definitivo" || ($("rsFonte") && $("rsFonte").value === "definitivo") ? "definitivo" : "preliminar", analise: (resAtual.gab && resAtual.gab.analise) || undefined, resp, acertos, recurso, anuladas, quando: new Date().toISOString(), cargo: r.cargo || "", caderno: r.caderno || "" };
     const escala = String(f.criterio || "").match(/de (\d+) pontos/), tot = ia.total;
     $("rsFonte").value = resAtual.gab.tipo;
     if ($("rsAc")) $("rsAc").value = acertos;
