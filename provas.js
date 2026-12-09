@@ -120,7 +120,7 @@ async function abrirPdfOriginal(it) {
 }
 // prova subjetiva: a lista segue a numeração da prova (questão 4 é sempre a 4ª, mesmo que a 2 ainda não tenha sido lida)
 function listaQs(it, g) {
-  if (it.tipo !== "subjetiva") return g.questoes.filter(q => q.enunciado);
+  if (it.tipo === "peca") return g.questoes.filter(q => q.enunciado);
   const n = Math.max(g.total || 0, ...g.questoes.map(q => +q.numero || 0));
   return Array.from({ length: n }, (_, k) => g.questoes.find(q => +q.numero === k + 1 && q.enunciado) || null);
 }
@@ -136,18 +136,44 @@ async function lerQuestoesFaltantes(it, so) {
     try { g = await extrairLote(it, n, n); } catch (e) { console.warn("questão", n, e); }
     if (!sim || sim.it.id !== it.id) return;
     delete sim.lendoQ[n];
-    if (g) { sim.qs = listaQs(it, g); sim.total = sim.qs.length; registrarDisc(it, g); }
+    if (g) { sim.qs = listaQs(it, g); sim.total = Math.max(sim.total || 0, sim.qs.length); registrarDisc(it, g); }
     if (!sim.qs[n - 1]) sim.falhouQ[n] = true;
     if (estudoAba === "provas") desenharEstudo("provas");
   }
 }
-async function completarProva(it) {   // em segundo plano, lote por lote
-  let g = await questoesGuardadas(it);
-  while (g && g.total && g.questoes.length < g.total) {
-    const de = Math.max(...g.questoes.map(q => q.numero)) + 1, ate = Math.min(g.total, de + LOTE - 1);
-    if (de > g.total || g.feitos.includes(`${de}-${ate}`)) break;
-    try { g = await extrairLote(it, de, ate); } catch (e) { break; }
-    if (sim && sim.it.id === it.id) { sim.qs = g.questoes.filter(q => q.enunciado); sim.total = g.total; if (estudoAba === "provas") desenharEstudo("provas"); }
+// lê o resto da prova em segundo plano, lote por lote. Lote que falha é tentado de novo; se ainda faltar alguma questão,
+// ela é lida sozinha e, se nem assim vier, a tela mostra "Tentar ler de novo / Pular" (nunca fica carregando para sempre)
+const completando = {};
+async function completarProva(it) {
+  if (completando[it.id]) return; completando[it.id] = true;
+  const espera = ms => new Promise(r => setTimeout(r, ms)), desistiu = new Set();
+  const atualiza = g => { if (sim && sim.it.id === it.id && g) { sim.qs = listaQs(it, g); sim.total = g.total || sim.qs.length; if (estudoAba === "provas") desenharEstudo("provas"); } };
+  try {
+    let g = await questoesGuardadas(it);
+    while (g && g.total) {
+      const tem = new Set(g.questoes.filter(q => q.enunciado).map(q => +q.numero));
+      let de = 0; for (let n = 1; n <= g.total; n++) if (!tem.has(n) && !desistiu.has(n)) { de = n; break; }
+      if (!de) break;
+      const ate = Math.min(g.total, de + LOTE - 1);
+      if (sim && sim.it.id === it.id) { sim.lendoFaixa = `${de} a ${ate}`; if (estudoAba === "provas") desenharEstudo("provas"); }
+      let novo = null;
+      for (let t = 0; t < 2 && !novo; t++) { try { novo = await extrairLote(it, de, ate); } catch (e) { console.warn("lote", de, ate, e); await espera(3000); } }
+      if (novo) { g = novo; atualiza(g); }
+      else for (let k = de; k <= ate; k += 5) {   // o lote inteiro falhou: tenta em pedaços menores
+        try { const p = await extrairLote(it, k, Math.min(ate, k + 4)); if (p) { g = p; atualiza(g); } } catch (e) {}
+      }
+      // as que ainda faltam neste trecho: uma a uma
+      const tem2 = new Set(g.questoes.filter(q => q.enunciado).map(q => +q.numero));
+      for (let n = de; n <= ate; n++) {
+        if (tem2.has(n)) continue;
+        let u = null; try { u = await extrairLote(it, n, n); } catch (e) {}
+        if (u) { g = u; atualiza(g); }
+        if (!g.questoes.some(q => +q.numero === n && q.enunciado)) { desistiu.add(n); if (sim && sim.it.id === it.id) { (sim.falhouQ = sim.falhouQ || {})[n] = true; } }
+      }
+    }
+  } finally {
+    delete completando[it.id];
+    if (sim && sim.it.id === it.id) { sim.lendoFaixa = ""; if (estudoAba === "provas") desenharEstudo("provas"); }
   }
 }
 
@@ -368,7 +394,7 @@ async function iniciarSimulado(id, novas, ret) {
     const g = await garantirQuestoes(it, t => { sim.carregando = t; desenharEstudo(estudoAba); });
     sim.carregando = ""; sim.qs = listaQs(it, g); sim.total = it.tipo === "subjetiva" ? sim.qs.length : g.total || sim.qs.length; sim.banca = g.banca;
     if (it.tipo === "subjetiva" && sim.qs.some(q => !q)) lerQuestoesFaltantes(it);
-    if (novas) sim.modelos = embaralhar(sim.qs.slice()).slice(0, 10);
+    if (novas) sim.modelos = embaralhar(sim.qs.filter(Boolean)).slice(0, 10);
     desenharEstudo(estudoAba);
     if (it.tipo === "objetiva") completarProva(it);
     if (novas && it.tipo !== "peca") { gerarNova(sim.i); gerarNova(sim.i + 1); }
@@ -407,10 +433,13 @@ function htmlSimulado() {
     const g = s.novas && s.geradas[s.i];
     if (g && g.erro) return topo + cab + `<p class="note">A IA não respondeu (${esc(g.erro)}).</p><div class="actions"><button type="button" id="provTentar">Tentar de novo</button><button type="button" id="provProx">Pular</button></div>`;
     if (s.novas) gerarNova(s.i);
-    if (!s.novas && s.it.tipo === "subjetiva") {
+    if (!s.novas && s.it.tipo !== "peca") {
       const n = s.i + 1;
+      // objetiva: se a leitura em segundo plano já parou e a questão não veio, lê esta questão agora
+      if (s.it.tipo === "objetiva" && !completando[s.it.id] && !(s.lendoQ || {})[n] && !(s.falhouQ || {})[n]) setTimeout(() => lerQuestoesFaltantes(s.it, n), 0);
+      if (s.it.tipo === "objetiva" && completando[s.it.id] && s.lendoFaixa && !(s.falhouQ || {})[n]) return topo + cab + `<p class="note est-gerando">A IA está lendo as questões ${esc(s.lendoFaixa)} da prova… (até 1 minuto)</p><div class="actions prov-acoes"><button type="button" id="provAnt"${s.i ? "" : " disabled"}>‹ Anterior</button><button type="button" id="provProx">Pular ›</button></div>`;
       if ((s.falhouQ || {})[n]) return topo + cab + `<p class="note">A IA não conseguiu ler a questão ${n} desta prova.</p><div class="actions" style="justify-content:flex-start"><button type="button" class="primary" data-provlerq="${n}">Tentar ler de novo</button><button type="button" data-provir="${s.i + 1}">Pular</button></div>`;
-      return topo + cab + `<p class="note est-gerando">${(s.lendoQ || {})[n] ? `A IA está lendo a questão ${n} da prova… (até 1 minuto)` : "Esta questão ainda não foi lida: aguarde, a IA vai lê-la em seguida…"}</p>`;
+      return topo + cab + `<p class="note est-gerando">${(s.lendoQ || {})[n] ? `A IA está lendo a questão ${n} da prova… (até 1 minuto)` : "Esta questão ainda não foi lida: aguarde, a IA vai lê-la em seguida…"}</p><div class="actions prov-acoes"><button type="button" id="provAnt"${s.i ? "" : " disabled"}>‹ Anterior</button><button type="button" id="provProx">Pular ›</button></div>`;
     }
     return topo + cab + `<p class="note est-gerando">${s.novas ? "Criando questão inédita com a IA Gemini…" : "Carregando as próximas questões da prova…"}</p>`;
   }
